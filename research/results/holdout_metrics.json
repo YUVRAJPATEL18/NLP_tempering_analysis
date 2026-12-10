@@ -1,0 +1,533 @@
+{
+  "generated_at": "2026-12-10T20:20:40.613915+00:00",
+  "inputs": {
+    "predictions": "artifacts/benchmarks/predictions.csv",
+    "metrics": "artifacts/benchmarks/metrics.json"
+  },
+  "bootstrap": {
+    "method": "pair-level",
+    "resamples": 2000,
+    "seed": 20261210,
+    "note": "source-group IDs are not available"
+  },
+  "recomputed": {
+    "n": 594,
+    "accuracy": 0.9595959595959596,
+    "balanced_accuracy": 0.9595959595959596,
+    "precision": 0.9595959595959596,
+    "recall": 0.9595959595959596,
+    "specificity": 0.9595959595959596,
+    "f1": 0.9595959595959596,
+    "false_positive_rate": 0.04040404040404041,
+    "false_negative_rate": 0.04040404040404041,
+    "mcc": 0.9191919191919192,
+    "tn": 285,
+    "fp": 12,
+    "fn": 12,
+    "tp": 285,
+    "roc_auc": 0.9905225090410276,
+    "average_precision": 0.9927654498770399,
+    "threshold": 0.9999959170818329,
+    "pair_count": 297,
+    "complete_pairs": 297,
+    "rows_with_testingset_path": 0,
+    "rows_with_trainingset_path": 594,
+    "pairs_correct_both": 273,
+    "pair_accuracy": 0.9191919191919192,
+    "paired_ranking_accuracy": 0.9865319865319865
+  },
+  "confidence_intervals_95": {
+    "accuracy": [
+      0.9427609427609428,
+      0.9730639730639731
+    ],
+    "balanced_accuracy": [
+      0.9427609427609428,
+      0.9730639730639731
+    ],
+    "f1": [
+      0.9429530201342282,
+      0.9734219269102989
+    ],
+    "roc_auc": [
+      0.9823544082803342,
+      0.9966046548538131
+    ],
+    "average_precision": [
+      0.9875993464384215,
+      0.9968548194232222
+    ]
+  },
+  "historical_holdout": {
+    "n_pages": 594,
+    "threshold": 0.9999959170818329,
+    "accuracy": 0.9595959595959596,
+    "balanced_accuracy": 0.9595959595959596,
+    "roc_auc": 0.9905225090410276,
+    "average_precision": 0.9927654498770401,
+    "confusion_tn_fp_fn_tp": [
+      285,
+      12,
+      12,
+      285
+    ]
+  },
+  "difference_vs_historical": {
+    "accuracy": 0.0,
+    "roc_auc": 0.0,
+    "average_precision": -2.220446049250313e-16
+  },
+  "saturation": {
+    "exactly_one": 216,
+    "at_least_0_9999": 317,
+    "at_least_threshold": 297,
+    "below_0_5": 207,
+    "authentic_median": 0.042966730892658234,
+    "forged_median": 1.0,
+    "authentic_max": 0.9999997019767761,
+    "forged_min": 0.00029403346707113087
+  },
+  "calibration_diagnostic": {
+    "brier": 0.14385097703206,
+    "ece": 0.16191635690438644,
+    "bins": [
+      {
+        "low": 0.0,
+        "high": 0.1,
+        "count": 165,
+        "mean_score": 0.014930038494948707,
+        "positive_rate": 0.006060606060606061
+      },
+      {
+        "low": 0.1,
+        "high": 0.2,
+        "count": 15,
+        "mean_score": 0.14788286685943602,
+        "positive_rate": 0.06666666666666667
+      },
+      {
+        "low": 0.2,
+        "high": 0.30000000000000004,
+        "count": 15,
+        "mean_score": 0.2554567903280258,
+        "positive_rate": 0.0
+      },
+      {
+        "low": 0.30000000000000004,
+        "high": 0.4,
+        "count": 9,
+        "mean_score": 0.353738847706053,
+        "positive_rate": 0.0
+      },
+      {
+        "low": 0.4,
+        "high": 0.5,
+        "count": 3,
+        "mean_score": 0.4324926932652791,
+        "positive_rate": 0.0
+      },
+      {
+        "low": 0.5,
+        "high": 0.6000000000000001,
+        "count": 4,
+        "mean_score": 0.5201797485351562,
+        "positive_rate": 0.0
+      },
+      {
+        "low": 0.6000000000000001,
+        "high": 0.7000000000000001,
+        "count": 7,
+        "mean_score": 0.6542081832885742,
+        "positive_rate": 0.0
+      },
+      {
+        "low": 0.7000000000000001,
+        "high": 0.8,
+        "count": 6,
+        "mean_score": 0.7708066900571188,
+        "positive_rate": 0.0
+      },
+      {
+        "low": 0.8,
+        "high": 0.9,
+        "count": 3,
+        "mean_score": 0.848578413327535,
+        "positive_rate": 0.0
+      },
+      {
+        "low": 0.9,
+        "high": 1.0,
+        "count": 367,
+        "mean_score": 0.9982367450274954,
+        "positive_rate": 0.8038147138964578
+      }
+    ]
+  },
+  "threshold_scan": [
+    {
+      "threshold": 1.0,
+      "accuracy": 0.8636363636363636,
+      "f1": 0.8421052631578948,
+      "fpr": 0.0,
+      "recall": 0.7272727272727273
+    },
+    {
+      "threshold": 0.9999959170818329,
+      "accuracy": 0.9595959595959596,
+      "f1": 0.9595959595959596,
+      "fpr": 0.04040404040404041,
+      "recall": 0.9595959595959596
+    },
+    {
+      "threshold": 0.9999,
+      "accuracy": 0.9461279461279462,
+      "f1": 0.9478827361563518,
+      "fpr": 0.08754208754208755,
+      "recall": 0.9797979797979798
+    },
+    {
+      "threshold": 0.999,
+      "accuracy": 0.9175084175084175,
+      "f1": 0.9225908372827805,
+      "fpr": 0.14814814814814814,
+      "recall": 0.9831649831649831
+    },
+    {
+      "threshold": 0.99,
+      "accuracy": 0.8922558922558923,
+      "f1": 0.9015384615384615,
+      "fpr": 0.20202020202020202,
+      "recall": 0.9865319865319865
+    },
+    {
+      "threshold": 0.95,
+      "accuracy": 0.8821548821548821,
+      "f1": 0.8939393939393939,
+      "fpr": 0.22895622895622897,
+      "recall": 0.9932659932659933
+    },
+    {
+      "threshold": 0.9,
+      "accuracy": 0.8754208754208754,
+      "f1": 0.8885542168674699,
+      "fpr": 0.24242424242424243,
+      "recall": 0.9932659932659933
+    },
+    {
+      "threshold": 0.5,
+      "accuracy": 0.8417508417508418,
+      "f1": 0.8625730994152045,
+      "fpr": 0.30976430976430974,
+      "recall": 0.9932659932659933
+    },
+    {
+      "threshold": 0.1,
+      "accuracy": 0.7744107744107744,
+      "f1": 0.815426997245179,
+      "fpr": 0.4478114478114478,
+      "recall": 0.9966329966329966
+    }
+  ],
+  "errors": [
+    {
+      "pair_id": "000000256",
+      "label": 1,
+      "score": 0.9999958872795105,
+      "signed_margin": -2.9802322387695312e-08,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000000363",
+      "label": 1,
+      "score": 0.9999940991401672,
+      "signed_margin": -1.817941665649414e-06,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000000726",
+      "label": 1,
+      "score": 0.00029403346707113087,
+      "signed_margin": -0.9997018836147618,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000000957",
+      "label": 1,
+      "score": 0.999940037727356,
+      "signed_margin": -5.587935447692871e-05,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000001031",
+      "label": 0,
+      "score": 0.9999986290931702,
+      "signed_margin": 2.7120113372802734e-06,
+      "outcome": "false_positive"
+    },
+    {
+      "pair_id": "000001088",
+      "label": 0,
+      "score": 0.9999961853027344,
+      "signed_margin": 2.682209014892578e-07,
+      "outcome": "false_positive"
+    },
+    {
+      "pair_id": "000001125",
+      "label": 1,
+      "score": 0.9999706745147705,
+      "signed_margin": -2.524256706237793e-05,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000001365",
+      "label": 1,
+      "score": 0.1488451361656189,
+      "signed_margin": -0.851150780916214,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000001459",
+      "label": 1,
+      "score": 0.9999657273292542,
+      "signed_margin": -3.018975257873535e-05,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000001468",
+      "label": 1,
+      "score": 0.9867737293243408,
+      "signed_margin": -0.013222187757492065,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000001572",
+      "label": 0,
+      "score": 0.9999962449073792,
+      "signed_margin": 3.2782554626464844e-07,
+      "outcome": "false_positive"
+    },
+    {
+      "pair_id": "000001593",
+      "label": 0,
+      "score": 0.9999982714653015,
+      "signed_margin": 2.3543834686279297e-06,
+      "outcome": "false_positive"
+    },
+    {
+      "pair_id": "000001632",
+      "label": 0,
+      "score": 0.999998927116394,
+      "signed_margin": 3.0100345611572266e-06,
+      "outcome": "false_positive"
+    },
+    {
+      "pair_id": "000001638",
+      "label": 1,
+      "score": 0.9996339082717896,
+      "signed_margin": -0.00036200881004333496,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000001694",
+      "label": 0,
+      "score": 0.9999997019767761,
+      "signed_margin": 3.7848949432373047e-06,
+      "outcome": "false_positive"
+    },
+    {
+      "pair_id": "000001775",
+      "label": 0,
+      "score": 0.9999973773956299,
+      "signed_margin": 1.4603137969970703e-06,
+      "outcome": "false_positive"
+    },
+    {
+      "pair_id": "000001841",
+      "label": 0,
+      "score": 0.9999978542327881,
+      "signed_margin": 1.9371509552001953e-06,
+      "outcome": "false_positive"
+    },
+    {
+      "pair_id": "000001913",
+      "label": 1,
+      "score": 0.9999833703041077,
+      "signed_margin": -1.2546777725219727e-05,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000002149",
+      "label": 0,
+      "score": 0.9999997019767761,
+      "signed_margin": 3.7848949432373047e-06,
+      "outcome": "false_positive"
+    },
+    {
+      "pair_id": "000002188",
+      "label": 1,
+      "score": 0.984932541847229,
+      "signed_margin": -0.015063375234603882,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000002278",
+      "label": 0,
+      "score": 0.9999983906745911,
+      "signed_margin": 2.473592758178711e-06,
+      "outcome": "false_positive"
+    },
+    {
+      "pair_id": "000002304",
+      "label": 1,
+      "score": 0.9989113211631775,
+      "signed_margin": -0.0010845959186553955,
+      "outcome": "false_negative"
+    },
+    {
+      "pair_id": "000002307",
+      "label": 0,
+      "score": 0.9999978542327881,
+      "signed_margin": 1.9371509552001953e-06,
+      "outcome": "false_positive"
+    },
+    {
+      "pair_id": "000002436",
+      "label": 0,
+      "score": 0.9999982714653015,
+      "signed_margin": 2.3543834686279297e-06,
+      "outcome": "false_positive"
+    }
+  ],
+  "lookups": {
+    "unusual_pairs": {
+      "000000726": [
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/authentic/000000726.png",
+          "pair_id": "000000726",
+          "label": 0,
+          "score": 0.00029403346707113087
+        },
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/images/000000726.png",
+          "pair_id": "000000726",
+          "label": 1,
+          "score": 0.00029403346707113087
+        }
+      ],
+      "000001694": [
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/authentic/000001694.png",
+          "pair_id": "000001694",
+          "label": 0,
+          "score": 0.9999997019767761
+        },
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/images/000001694.png",
+          "pair_id": "000001694",
+          "label": 1,
+          "score": 0.9999995231628418
+        }
+      ],
+      "000002188": [
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/authentic/000002188.png",
+          "pair_id": "000002188",
+          "label": 0,
+          "score": 0.984932541847229
+        },
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/images/000002188.png",
+          "pair_id": "000002188",
+          "label": 1,
+          "score": 0.984932541847229
+        }
+      ],
+      "000002304": [
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/authentic/000002304.png",
+          "pair_id": "000002304",
+          "label": 0,
+          "score": 0.9989113211631775
+        },
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/images/000002304.png",
+          "pair_id": "000002304",
+          "label": 1,
+          "score": 0.9989113211631775
+        }
+      ]
+    },
+    "threshold_sensitive_pairs": {
+      "000000175": [
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/authentic/000000175.png",
+          "pair_id": "000000175",
+          "label": 0,
+          "score": 0.007421934511512518
+        },
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/images/000000175.png",
+          "pair_id": "000000175",
+          "label": 1,
+          "score": 0.9999969005584717
+        }
+      ],
+      "000000256": [
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/authentic/000000256.png",
+          "pair_id": "000000256",
+          "label": 0,
+          "score": 0.00039724967791698873
+        },
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/images/000000256.png",
+          "pair_id": "000000256",
+          "label": 1,
+          "score": 0.9999958872795105
+        }
+      ],
+      "000001088": [
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/authentic/000001088.png",
+          "pair_id": "000001088",
+          "label": 0,
+          "score": 0.9999961853027344
+        },
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/images/000001088.png",
+          "pair_id": "000001088",
+          "label": 1,
+          "score": 1.0
+        }
+      ],
+      "000001572": [
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/authentic/000001572.png",
+          "pair_id": "000001572",
+          "label": 0,
+          "score": 0.9999962449073792
+        },
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/images/000001572.png",
+          "pair_id": "000001572",
+          "label": 1,
+          "score": 1.0
+        }
+      ],
+      "000002358": [
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/authentic/000002358.png",
+          "pair_id": "000002358",
+          "label": 0,
+          "score": 0.5140538811683655
+        },
+        {
+          "path": "/kaggle/input/datasets/chernioumaima/aiforge-doc/AIForge-Doc-v2.0/TrainingSet/images/000002358.png",
+          "pair_id": "000002358",
+          "label": 1,
+          "score": 0.9999967813491821
+        }
+      ]
+    }
+  }
+}

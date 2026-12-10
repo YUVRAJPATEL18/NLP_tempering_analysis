@@ -81,6 +81,7 @@ class FakePredictor:
         self.calls: list[int] = []
 
     def score_tiles(self, images):
+        images = list(images)
         self.calls.append(len(images))
         scores = (
             [float(self.scores)] * len(images)

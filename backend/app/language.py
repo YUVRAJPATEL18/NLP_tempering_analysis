@@ -47,13 +47,22 @@ PARITY_WARNING = (
 )
 
 PRIVACY_NOTE = (
-    "Documents are processed in memory on this server and are not written to disk or logged. "
-    "Page previews and heatmaps are returned inside the response and are not stored. No "
+    "Documents are processed locally on this server and are not retained or logged after the "
+    "request completes. The web framework may buffer an upload in a temporary file while the "
+    "request is parsed; that buffer is closed when the request ends. Page previews and heatmaps "
+    "are returned inside the response with no-store cache headers and are not stored. No "
     "document bytes leave this server; PDF pages are rasterized locally with PyMuPDF."
 )
 
+#: Model-specific scoring rule text, reported in the API and the Markdown report.
+UNET_SCORING_RULE = "Page score = highest tile score; tile score = mean of the top {top_pixels} pixel probabilities."
+TRUFOR_SCORING_RULE = (
+    "Page score = TruFor detection score for the whole page; window scores = mean of the "
+    "localization map inside each 512 px window."
+)
+
 MODEL_NOT_CONFIGURED_MESSAGE = (
-    "No model checkpoint is configured, so screening is disabled. This build does not show "
+    "No model checkpoint is configured, so U-Net screening is disabled. This build does not show "
     "demo predictions."
 )
 
@@ -64,6 +73,13 @@ TRUFOR_UNAVAILABLE = (
     "TRUFOR_WEIGHTS_PATH."
 )
 
+TRUFOR_DISCLAIMER = (
+    "TruFor is a general image-forgery model that screens for possible manipulation signals. "
+    "It was not trained specifically on AIForge-Doc v2 or AI-inpainted local edits, cannot verify "
+    "the issuer, prove authenticity, determine intent, or rule out all tampering. Human review "
+    "and trusted issuer/signature checks are required."
+)
+
 TRUFOR_STATUS_ABOVE = (
     "TruFor flagged this page as possibly manipulated. This is a general image-forgery signal, "
     "not proof of an AI edit."
@@ -71,6 +87,11 @@ TRUFOR_STATUS_ABOVE = (
 
 TRUFOR_STATUS_BELOW = (
     "TruFor found no strong sign of manipulation on this page. This does not prove the page is genuine."
+)
+
+TRUFOR_SCORE_UNAVAILABLE = (
+    "TruFor could not produce a detection score (detection head unavailable), so no automated "
+    "flag was raised. Review the localization map and check the page by hand."
 )
 
 TRUFOR_SCOPE_WARNING = (

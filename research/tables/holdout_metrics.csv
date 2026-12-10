@@ -1,0 +1,12 @@
+metric,value,ci95_low,ci95_high,historical
+accuracy,0.959596,0.942761,0.973064,
+balanced accuracy,0.959596,0.942761,0.973064,
+precision,0.959596,,,
+recall,0.959596,,,
+specificity,0.959596,,,
+F1,0.959596,0.942953,0.973422,
+ROC-AUC,0.990523,0.982354,0.996605,
+average precision,0.992765,0.987599,0.996855,
+false positive rate,0.040404,,,
+false negative rate,0.040404,,,
+MCC,0.919192,,,

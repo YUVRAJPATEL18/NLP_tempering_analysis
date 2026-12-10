@@ -10,11 +10,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 from pathlib import Path
 
 from . import language
 from .checkpoint import LoadedCheckpoint
-from .config import Settings
+from .config import Settings, resolve_project_path
 
 logger = logging.getLogger(__name__)
 
@@ -29,14 +30,23 @@ IGNORED_LEAF_KEYS = {
 SPLIT_KEYS = ("validation", "val", "val_metrics", "holdout", "test", "test_metrics", "train", "metrics")
 
 
-def _format_value(value: float | int) -> str:
+def _format_value(value: float | int | bool, *, key: str = "") -> str:
     if isinstance(value, bool):
         return "yes" if value else "no"
     if isinstance(value, int):
         return f"{value:,}"
+    if key == "threshold" or key.endswith("_threshold"):
+        return str(value)
     if abs(value) >= 1000:
         return f"{value:,.1f}"
+    if 0.9999 < abs(value) < 1.0:
+        return str(value)
     return f"{value:.4f}".rstrip("0").rstrip(".")
+
+
+def _format_confusion(value: list) -> str:
+    tn, fp, fn, tp = (int(item) for item in value)
+    return f"TN {tn:,}, FP {fp:,}, FN {fn:,}, TP {tp:,}"
 
 
 def _flatten(prefix: str, payload: dict, out: list[dict]) -> None:
@@ -47,9 +57,44 @@ def _flatten(prefix: str, payload: dict, out: list[dict]) -> None:
         if isinstance(value, dict):
             _flatten(label, value, out)
         elif isinstance(value, bool):
-            out.append({"key": label, "label": label.replace("_", " "), "value": value, "display": _format_value(value)})
+            out.append(
+                {
+                    "key": label,
+                    "label": label.replace("_", " "),
+                    "value": value,
+                    "display": _format_value(value, key=key),
+                }
+            )
         elif isinstance(value, (int, float)):
-            out.append({"key": label, "label": label.replace("_", " "), "value": value, "display": _format_value(value)})
+            out.append(
+                {
+                    "key": label,
+                    "label": label.replace("_", " "),
+                    "value": value,
+                    "display": _format_value(value, key=key),
+                }
+            )
+        elif isinstance(value, list) and value:
+            if key == "confusion_tn_fp_fn_tp" and len(value) == 4 and all(
+                isinstance(item, int) and not isinstance(item, bool) for item in value
+            ):
+                out.append(
+                    {
+                        "key": label,
+                        "label": "confusion matrix (TN / FP / FN / TP)",
+                        "value": value,
+                        "display": _format_confusion(value),
+                    }
+                )
+            elif all(isinstance(item, (int, float, str, bool)) for item in value):
+                out.append(
+                    {
+                        "key": label,
+                        "label": label.replace("_", " "),
+                        "value": value,
+                        "display": ", ".join(str(item) for item in value),
+                    }
+                )
 
 
 def _sections(metrics: dict) -> list[dict]:
@@ -101,12 +146,46 @@ def _file_fingerprint(path: Path) -> dict:
     return {"available": True, "filename": path.name, "size_bytes": path.stat().st_size, "sha256": digest.hexdigest()}
 
 
+def _check_operating_point(sections: list[dict], checkpoint: LoadedCheckpoint) -> tuple[bool, str | None]:
+    metadata = getattr(checkpoint, "metadata", None)
+    if metadata is None:
+        return True, None
+    threshold_source = getattr(metadata, "sources", {}).get("threshold")
+    served_threshold = getattr(metadata, "page_threshold", None)
+    if served_threshold is None:
+        return True, None
+
+    recorded_thresholds = []
+    for section in sections:
+        for metric in section.get("metrics", []):
+            key = metric.get("key", "")
+            value = metric.get("value")
+            if (key == "threshold" or key.endswith(" threshold")) and isinstance(value, (int, float)):
+                recorded_thresholds.append((section["id"], float(value)))
+
+    mismatched = [
+        (section_id, val)
+        for section_id, val in recorded_thresholds
+        if not math.isclose(val, float(served_threshold), rel_tol=0.0, abs_tol=1e-12)
+    ]
+    if threshold_source == "MODEL_PAGE_THRESHOLD" or mismatched:
+        detail = (
+            f"Recorded metrics use threshold {mismatched[0][1]!r}, while the served threshold is {served_threshold!r}."
+            if mismatched
+            else f"MODEL_PAGE_THRESHOLD overrides the checkpoint threshold to {served_threshold!r}."
+        )
+        return False, f"Served operating point differs from recorded metrics. {detail}"
+    return True, None
+
+
 def load_benchmarks(settings: Settings, checkpoint: LoadedCheckpoint | None) -> dict:
-    metrics_path = Path(settings.benchmark_metrics_path)
+    metrics_path = resolve_project_path(settings.benchmark_metrics_path)
+    predictions_path = resolve_project_path(settings.benchmark_predictions_path)
+    history_path = resolve_project_path(settings.benchmark_history_path)
     base = {
         "metrics_file": _file_fingerprint(metrics_path),
-        "predictions_file": _file_fingerprint(Path(settings.benchmark_predictions_path)),
-        "history_file": _file_fingerprint(Path(settings.benchmark_history_path)),
+        "predictions_file": _file_fingerprint(predictions_path),
+        "history_file": _file_fingerprint(history_path),
         "evaluation_note": language.METRICS_SCOPE_WARNING,
         "sections": [],
     }
@@ -131,6 +210,7 @@ def load_benchmarks(settings: Settings, checkpoint: LoadedCheckpoint | None) -> 
     claimed_name = metrics.get("checkpoint_filename") or provenance.get("checkpoint_filename")
 
     sections = _sections(metrics)
+    operating_point_matches, operating_point_note = _check_operating_point(sections, checkpoint)
     payload = {
         **base,
         "served_checkpoint": {"filename": checkpoint.filename, "sha256": checkpoint.sha256},
@@ -138,6 +218,8 @@ def load_benchmarks(settings: Settings, checkpoint: LoadedCheckpoint | None) -> 
         "dataset": _dataset_attribution(metrics),
         "sections": sections,
         "has_test_section": any("test" in section["id"].lower() for section in sections),
+        "operating_point_matches": operating_point_matches,
+        "operating_point_note": operating_point_note,
     }
 
     if not claimed_sha:

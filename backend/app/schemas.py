@@ -20,11 +20,15 @@ class ErrorResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: Literal["ok", "model_not_configured", "model_error"]
     ready: bool
+    unet_ready: bool = False
+    trufor_ready: bool = False
+    any_model_ready: bool = False
     version: str
     checkpoint_filename: str | None = None
     page_threshold: float | None = None
     setup_error: ErrorBody | None = None
     limits: dict | None = None
+    checkpoint_contract: dict | None = None
 
 
 class ModelInfo(BaseModel):
@@ -56,6 +60,7 @@ class PageInfo(BaseModel):
     page_number: int
     width: int
     height: int
+
 
 
 class InspectResponse(BaseModel):
@@ -99,7 +104,14 @@ class RankedTile(TileBox):
     above_threshold: bool
 
 
+class ModelInputInfo(BaseModel):
+    width: int
+    height: int
+    resized: bool
+
+
 class PageResult(BaseModel):
+    model_id: Literal["unet", "trufor"] | None = None
     page_number: int
     width: int
     height: int
@@ -108,19 +120,27 @@ class PageResult(BaseModel):
     crop_side: int
     infer_stride: int
     top_pixels: int
-    score: float = Field(description="Highest tile score. Not a calibrated probability.")
-    score_kind: Literal["model_score"] = "model_score"
+    score: float | None = Field(
+        description=(
+            "Page screening score (for U-Net, highest tile score; for TruFor, whole-image detection "
+            "score, or null if the detection head is unavailable). Not a calibrated probability."
+        )
+    )
+    score_kind: Literal["model_score", "unavailable"] = "model_score"
+    score_basis: str | None = None
+    window_score_basis: str | None = None
     score_is_calibrated_probability: bool = False
     threshold: float
     threshold_source: str | None = None
     above_threshold: bool
-    label: Literal["review_recommended", "no_strong_signal"]
+    label: Literal["review_recommended", "no_strong_signal", "score_unavailable"]
     headline: str
     top_tile_scores: list[float]
     candidate_tiles: list[TileBox]
     ranked_tiles: list[RankedTile]
     heatmap: HeatmapImage
     preview: PreviewImage
+    model_input: ModelInputInfo | None = None
 
 
 class PredictResponse(BaseModel):

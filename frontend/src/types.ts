@@ -79,7 +79,8 @@ export type PageResult = {
   threshold: number;
   threshold_source?: string | null;
   above_threshold: boolean;
-  label: "review_recommended" | "no_strong_signal";
+  label: "review_recommended" | "no_strong_signal" | "score_unavailable";
+  model_input?: { width: number; height: number; resized: boolean };
   headline: string;
   top_tile_scores: number[];
   candidate_tiles: TileBox[];
@@ -107,6 +108,7 @@ export type PredictResponse = {
     score_is_calibrated_probability: boolean;
     metadata_sources: Record<string, string>;
     metadata_notes: string[];
+    scoring_rule?: string;
   };
   document: {
     kind: "image" | "pdf";

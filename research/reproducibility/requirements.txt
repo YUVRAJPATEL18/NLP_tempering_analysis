@@ -1,0 +1,11 @@
+# Research-only dependencies. The app dependencies are in backend/requirements.txt.
+# Versions measured on 2026-12-10 in the project virtual environment.
+matplotlib==3.11.2
+numpy==2.5.5
+Pillow==13.0.0
+torch==2.15.0
+torchvision==0.29.2
+pymupdf==2.2
+pydantic==2.14.4
+fastapi==0.166.0
+# Scikit-learn is NOT installed. The metrics are implemented with NumPy in the scripts.

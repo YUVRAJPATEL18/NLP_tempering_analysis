@@ -14,15 +14,12 @@ function thresholdSourceLabel(source?: string | null): string {
   return source;
 }
 
-function formatScore(value: number): string {
-  return String(Number(value.toFixed(6)));
-}
-
 export default function ScorePanel({ page }: Props) {
   const scorePercent = Math.min(100, Math.max(0, page.score * 100));
   const thresholdPercent = Math.min(100, Math.max(0, page.threshold * 100));
-  const scoreText = formatScore(page.score);
-  const thresholdText = formatScore(page.threshold);
+  const scoreText = String(page.score);
+  const thresholdText = String(page.threshold);
+  const margin = page.score - page.threshold;
 
   return (
     <section
@@ -87,6 +84,14 @@ export default function ScorePanel({ page }: Props) {
           <div>
             <dt>Check line</dt>
             <dd>{thresholdText}</dd>
+          </div>
+          <div>
+            <dt>Decision</dt>
+            <dd>{page.above_threshold ? "Above" : "Below"} the check line</dd>
+          </div>
+          <div>
+            <dt>Margin</dt>
+            <dd>{margin >= 0 ? "+" : ""}{margin.toExponential(2)}</dd>
           </div>
           <div>
             <dt>Areas checked</dt>

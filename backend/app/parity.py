@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .config import PROJECT_ROOT, Settings
+from .config import PROJECT_ROOT, Settings, resolve_project_path
 from .model import ARCH
 
 REFERENCE_FILENAME = "aiforge_unet_inference_reference.py"
@@ -18,7 +18,7 @@ REFERENCE_FILENAME = "aiforge_unet_inference_reference.py"
 def parity_status(settings: Settings | None = None) -> dict:
     candidates: list[Path] = []
     if settings is not None:
-        candidates.append(Path(settings.parity_reference_path).expanduser())
+        candidates.append(resolve_project_path(settings.parity_reference_path))
     candidates.append(PROJECT_ROOT / REFERENCE_FILENAME)
     found = next((path for path in candidates if path.is_file()), None)
     if found is None:

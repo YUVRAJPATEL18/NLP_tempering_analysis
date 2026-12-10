@@ -31,12 +31,20 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
   const [dragActive, setDragActive] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const timer = useRef<number | null>(null);
+  const requestRef = useRef(0);
 
   const limits = inspect?.limits;
   const maxPages = limits?.max_pages_per_request ?? 5;
   const ready = health.ready;
   const trufor = models?.models.find((entry) => entry.id === "trufor") ?? null;
   const truforReady = Boolean(trufor?.available);
+  const canScreen = ready || truforReady;
+
+  useEffect(() => {
+    if (!ready && truforReady) {
+      setModelId("trufor");
+    }
+  }, [ready, truforReady]);
 
   useEffect(() => {
     if (busy !== "screening") {
@@ -120,17 +128,26 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
     }
     setError(null);
     setBusy("screening");
+    const requestId = ++requestRef.current;
     try {
       const result = await predict(file, selected, modelId);
+      if (requestId !== requestRef.current) {
+        return;
+      }
       onResult(result);
     } catch (caught) {
+      if (requestId !== requestRef.current) {
+        return;
+      }
       if (caught instanceof ApiError) {
         setError({ message: caught.message, hint: caught.hint ?? undefined });
       } else {
         setError({ message: "Screening failed." });
       }
     } finally {
-      setBusy("idle");
+      if (requestId === requestRef.current) {
+        setBusy("idle");
+      }
     }
   }
 
@@ -160,15 +177,15 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
 
         <label
           htmlFor={inputId}
-          className={`dropzone${dragActive ? " dropzone-active" : ""}${!ready ? " dropzone-disabled" : ""}`}
+          className={`dropzone${dragActive ? " dropzone-active" : ""}${!canScreen ? " dropzone-disabled" : ""}`}
           onDragOver={(event) => {
             event.preventDefault();
-            if (ready) {
+            if (canScreen && busy === "idle") {
               setDragActive(true);
             }
           }}
           onDragLeave={() => setDragActive(false)}
-          onDrop={ready ? onDrop : (event) => event.preventDefault()}
+          onDrop={canScreen && busy === "idle" ? onDrop : (event) => event.preventDefault()}
         >
           <span className="dropzone-title">Drop a file here, or browse</span>
           <span className="muted">
@@ -179,7 +196,7 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
             id={inputId}
             type="file"
             accept={ACCEPTED}
-            disabled={!ready || busy !== "idle"}
+            disabled={!canScreen || busy !== "idle"}
             className="visually-hidden"
             onChange={(event) => {
               void acceptFile(event.target.files?.[0] ?? null);
@@ -187,7 +204,7 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
             }}
           />
         </label>
-        {!ready && <p className="field-note">Screening is disabled until a checkpoint is configured.</p>}
+                  {!canScreen && <p className="field-note">Screening is disabled until a model is configured.</p>}
 
         <div aria-live="polite" className="status-region">
           {busy === "inspecting" && <p className="status-line">Reading the document structure…</p>}
@@ -329,7 +346,7 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
               type="button"
               className="btn btn-primary"
               onClick={() => void runScreening()}
-              disabled={!ready || busy !== "idle" || selected.length === 0}
+              disabled={!canScreen || busy !== "idle" || selected.length === 0}
             >
               Run screening
             </button>
@@ -341,10 +358,11 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
       <section className="panel panel-muted" aria-labelledby="privacy-heading">
         <h2 id="privacy-heading">Privacy</h2>
         <p>
-          Documents are uploaded to this server, processed in memory, and not written to disk or logged. The server keeps
-          no copy after the response; this browser keeps the result only until you reload. Page previews travel inside the
-          response so you can inspect them without a stored file. Page heatmaps are model output and are not stored.
-          PDF rendering happens on this server with PyMuPDF, not with a third-party API.
+          Documents are uploaded to this server, processed locally, and not retained or logged. The web framework may
+          buffer an upload in a temporary file while the request is parsed; that buffer is closed when the request ends.
+          The server keeps no copy after the response; this browser keeps the result only until you reload. Page previews
+          travel inside the response so you can inspect them without a stored file. Page heatmaps are model output and are
+          not stored. PDF rendering happens on this server with PyMuPDF, not with a third-party API.
         </p>
         <p className="muted">
           Do not screen documents you are not allowed to process. This tool gives no legal or compliance assurance.

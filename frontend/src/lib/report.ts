@@ -22,7 +22,10 @@ export function reportToMarkdown(result: PredictResponse): string {
   lines.push(
     `- Saved threshold: ${result.model.page_threshold} (${result.model.threshold_source ?? "unknown source"})`,
   );
-  lines.push("- Page score = highest tile score. Scores are uncalibrated model scores, not probabilities.");
+  lines.push(
+    `- Scoring rule: ${result.model.scoring_rule ?? (result.model.top_pixels > 0 ? "Page score = highest tile score; tile score = mean of the top pixels." : "Page score = TruFor detection score for the whole page.")}`,
+  );
+  lines.push("- Scores are uncalibrated model scores, not probabilities.");
   lines.push("");
   lines.push("## Document");
   lines.push(`- Type: ${result.document.kind}`);
@@ -37,8 +40,10 @@ export function reportToMarkdown(result: PredictResponse): string {
   for (const page of result.pages) {
     lines.push("");
     lines.push(`### Page ${page.page_number}`);
-    lines.push(`- Page score: ${page.score.toFixed(6)} (${(page.score * 100).toFixed(2)}%)`);
-    lines.push(`- Threshold: ${page.threshold} (${(page.threshold * 100).toFixed(4)}%)`);
+    const margin = page.score - page.threshold;
+    lines.push(`- Page score: ${page.score}`);
+    lines.push(`- Threshold: ${page.threshold}`);
+    lines.push(`- Decision: ${page.above_threshold ? "above" : "below"} the check line (margin ${margin >= 0 ? "+" : ""}${margin.toExponential(3)})`);
     lines.push(`- Result: ${page.headline}`);
     lines.push(`- Tiles scored: ${page.tiles_evaluated}`);
     lines.push(`- Label: ${page.label}`);

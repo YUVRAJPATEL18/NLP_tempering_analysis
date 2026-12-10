@@ -18,6 +18,7 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+import torch
 from PIL import Image
 
 DEFAULT_CROP_SIDE = 512
@@ -77,7 +78,8 @@ def tile_grid(
 
 def extract_tile(image: Image.Image, tile: Tile, crop: int = DEFAULT_CROP_SIDE) -> Image.Image:
     """Crop one tile and paste it on a white ``crop`` x ``crop`` canvas."""
-    region = image.convert("RGB").crop(tile.box)
+    source = image if image.mode == "RGB" else image.convert("RGB")
+    region = source.crop(tile.box)
     if region.size == (crop, crop):
         return region
     canvas = Image.new("RGB", (crop, crop), TILE_FILL)
@@ -85,9 +87,16 @@ def extract_tile(image: Image.Image, tile: Tile, crop: int = DEFAULT_CROP_SIDE) 
     return canvas
 
 
+def iter_tiles(image: Image.Image, tiles, crop: int = DEFAULT_CROP_SIDE):
+    """Yield one padded tile at a time so every tile is not held in memory."""
+    for tile in tiles:
+        yield extract_tile(image, tile, crop)
+
+
 def to_model_input(tile_image: Image.Image) -> np.ndarray:
     """RGB float32 CHW in ``[0, 1]``, the same values as torchvision ``to_tensor``."""
-    array = np.asarray(tile_image.convert("RGB"), dtype=np.float32) / 255.0
+    rgb = tile_image if tile_image.mode == "RGB" else tile_image.convert("RGB")
+    array = np.asarray(rgb, dtype=np.float32) / 255.0
     return np.ascontiguousarray(array.transpose(2, 0, 1))
 
 
@@ -107,6 +116,19 @@ def top_pixel_mean(probabilities: np.ndarray, k: int = DEFAULT_TOP_PIXELS) -> fl
     k = min(k, flat.size)
     top = np.argpartition(flat, -k)[-k:]
     return float(flat[top].mean())
+
+
+def top_pixel_mean_tensor(probabilities: torch.Tensor, k: int = DEFAULT_TOP_PIXELS) -> float:
+    """Reference aggregation: float32 ``topk(...).values.mean()`` on the model output."""
+    flat = probabilities.detach().reshape(-1)
+    if flat.numel() == 0:
+        raise ValueError("cannot aggregate an empty score map")
+    if k <= 0:
+        raise ValueError("k must be positive")
+    if not torch.isfinite(flat).all():
+        raise ValueError("score map contains NaN or Inf")
+    k = min(k, flat.numel())
+    return float(torch.topk(flat, k).values.mean().item())
 
 
 def page_score(tile_scores: list[float]) -> float:

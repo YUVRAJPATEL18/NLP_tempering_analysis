@@ -1,0 +1,34 @@
+# Predefined experiment plan. Status values: verified, implemented_not_run, blocked, plan_only.
+# Inference-only experiments need a probability-map cache. Retraining experiments need a GPU.
+
+experiments:
+  A_standard_unet:
+    status: blocked
+    reason: training script, training data and GPU are absent
+  B_rgb_only:
+    status: blocked
+    reason: needs retraining
+  C_rgb_plus_residual:
+    status: verified
+    note: this is the served model
+  D_residual_scaling:
+    status: blocked
+    reason: needs retraining for 1x, 5x, 10x, 20x
+  E_overlap_tiles:
+    status: plan_only
+    reason: inference-only; needs page images or a probability-map cache
+  F_stride:
+    status: plan_only
+    reason: inference-only; strides 256, 384, 448, 512
+  G_crop_size:
+    status: plan_only
+    reason: inference-only; crops 256, 384, 512, 640
+  H_top_k:
+    status: plan_only
+    reason: inference-only; k in 1, 50, 100, 200, 500, 1000
+  I_aggregation:
+    status: plan_only
+    reason: inference-only; max, mean of top tiles, log-sum-exp
+  J_grayscale:
+    status: plan_only
+    reason: inference-only; RGB to gray replicated to 3 channels

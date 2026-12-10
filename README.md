@@ -54,7 +54,7 @@ backend/
     trufor_adapter.py inference adapter around the authors' TruFor code
     language.py      user-facing safety wording
     main.py          FastAPI app: /health /inspect /predict /model-info /benchmarks /models
-  tests/             72 tests: checkpoint, tiling/aggregation, PDF/image errors, API
+  tests/             104 tests: checkpoint, tiling/aggregation, PDF/image errors, API
 frontend/            React + TypeScript + Vite UI
 artifacts/models/    place unet_best.pt here (git-ignored)
 artifacts/benchmarks/ metrics.json, predictions.csv, history.json (run artifacts)
@@ -116,7 +116,13 @@ The checkpoint is **not** committed: `*.pt`, `*.pth`, `*.ckpt` and `artifacts/mo
 3. `docker compose up --build` mounts `./artifacts/models` read-only at `/models`.
 
 The checkpoint is hashed at startup. The SHA-256 is reported by `/model-info` and is used to
-match benchmark metrics.
+match benchmark metrics. Set `MODEL_CHECKPOINT_SHA256` to pin the digest: the file is hashed
+and checked **before** deserialization, and a mismatch stops startup.
+
+Loading uses `torch.load(..., weights_only=True)` only. There is no fallback to unrestricted
+loading. A legacy archive with `model_state_dict` is rejected with a message that names the
+layout. Every parameter and floating-point buffer is checked for NaN and Inf, and `epoch` and
+`val_metrics` must have the documented types.
 
 ## Checkpoint contract
 
@@ -161,8 +167,11 @@ python scripts/check_parity.py --image page.png
 ```
 
 It loads the reference module, scores the image with its `score_page()`, scores the same image
-through the backend, and exits non-zero if the scores differ by more than `1e-6` or if the
-tiling constants differ.
+through the backend, and exits non-zero if any of these differ: architecture, crop, stride,
+top_pixels, threshold, or the final classification decision. A page-score difference above
+`1e-6` also fails. A decision difference fails even when the score gap is below `1e-6`.
+Per-tile comparison runs when the reference exposes tile scores. The backend now uses the
+reference float32 `topk().values.mean()` aggregation, not a float64 NumPy mean.
 
 Observed on a 1240×1755 page rendered from a PDF at 150 DPI, 15 tiles:
 
@@ -295,6 +304,12 @@ TRUFOR_CODE_PATH=artifacts/trufor/TruFor/TruFor_train_test
 TRUFOR_WEIGHTS_PATH=artifacts/trufor/weights/weights/trufor.pth.tar
 ```
 
+The official archive is a legacy pickle, so `weights_only=True` cannot read it. Restricted
+loading is the default: TruFor stays unavailable. To use the authors' file, pin its SHA-256
+(`ac1d90e329a72e0d66e8665e123a19e94bfae3209c3ef8a4f9ca3b91578c7844` here) and set
+`TRUFOR_ALLOW_LEGACY_LOAD=1`. The digest is checked before the legacy load. Do this only for a
+file you trust. A missing detection-head output returns `score_unavailable`, never a zero score.
+
 How a page is scored:
 
 * the page is scored as **one image**, scaled down only when its long side exceeds
@@ -321,7 +336,9 @@ Licence and limits:
 
 ## Privacy
 
-- Uploads are held in memory. There is no upload directory and nothing is written to disk.
+- The app keeps no upload directory and deletes nothing at the end because it keeps no copy.
+  The web framework can buffer a large multipart upload in a system temporary file while the
+  request is parsed; that buffer is closed when the request ends.
 - File names and document contents are not logged. Startup logs the checkpoint filename, its
   SHA-256 prefix, epoch, threshold and tiling.
 - PDF rendering uses local PyMuPDF. No document bytes go to a third-party API.
@@ -342,7 +359,7 @@ or "authentic" badges.
 
 ```bash
 cd backend
-python -m pytest            # 72 tests, no checkpoint needed
+python -m pytest            # 104 tests, no checkpoint needed
 ```
 
 Coverage:

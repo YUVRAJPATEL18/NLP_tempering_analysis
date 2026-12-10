@@ -61,6 +61,7 @@ def _trufor_payload(settings: Settings, predictor: TruForPredictor) -> dict:
             "top_pixels": "not used by TruFor",
         },
         "metadata_notes": [language.TRUFOR_SCOPE_WARNING, language.TRUFOR_LICENCE_WARNING],
+        "scoring_rule": language.TRUFOR_SCORING_RULE,
     }
 
 
@@ -82,6 +83,7 @@ def _checkpoint_payload(checkpoint: LoadedCheckpoint) -> dict:
         "score_is_calibrated_probability": False,
         "metadata_sources": metadata.sources,
         "metadata_notes": metadata.notes,
+        "scoring_rule": language.UNET_SCORING_RULE.format(top_pixels=metadata.top_pixels),
     }
 
 
@@ -119,6 +121,12 @@ def _parse_pages(raw: str | None, page_count: int, settings: Settings) -> list[i
 
 async def _read_upload(upload: UploadFile, settings: Settings) -> bytes:
     limit = int(settings.max_upload_mb * 1024 * 1024)
+    if upload.size is not None and upload.size > limit:
+        raise DocumentError(
+            "file_too_large",
+            f"File exceeds the {settings.max_upload_mb:g} MB limit.",
+            status_code=413,
+        )
     chunks: list[bytes] = []
     total = 0
     while True:
@@ -154,11 +162,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.setup_error = None
         app.state.trufor = None
         app.state.trufor_payload = None
+        app.state.inference_slots = asyncio.Semaphore(settings.max_concurrent_inference)
         try:
             checkpoint = await _run_blocking(
                 lambda: load_checkpoint(
                     settings.checkpoint_path,
                     threshold_override=settings.model_page_threshold,
+                    expected_sha256=settings.model_checkpoint_sha256,
                 )
             )
         except CheckpointError as exc:
@@ -191,6 +201,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 Path(settings.trufor_code_path or ""),
                 Path(settings.trufor_weights_path or ""),
                 settings.trufor_max_side,
+                expected_weights_sha256=settings.trufor_weights_sha256,
+                allow_legacy_load=settings.trufor_allow_legacy_load,
             )
             logger.info("TruFor files found; the model loads on first use")
         else:
@@ -204,6 +216,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+
+    @app.middleware("http")
+    async def sensitive_no_store(request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if path.startswith(("/predict", "/inspect", "/api/predict", "/api/inspect")):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Pragma"] = "no-cache"
+        return response
 
     if settings.cors_origins:
         app.add_middleware(
@@ -261,7 +282,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "max_pdf_pages": settings.max_pdf_pages,
             "max_pages_per_request": settings.max_pages_per_request,
             "max_page_pixels": settings.max_page_pixels,
+            "max_request_pixels": settings.max_request_pixels,
             "max_tiles_per_page": settings.max_tiles_per_page,
+            "max_concurrent_inference": settings.max_concurrent_inference,
         }
         if app.state.setup_error:
             error = app.state.setup_error
@@ -281,6 +304,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             page_threshold=checkpoint.metadata.page_threshold if checkpoint else None,
             limits=limits,
         )
+
+    @app.get("/ready", tags=["system"])
+    @app.get("/api/ready", tags=["system"])
+    async def ready() -> JSONResponse:
+        checkpoint: LoadedCheckpoint | None = app.state.checkpoint
+        if app.state.setup_error or checkpoint is None:
+            return JSONResponse({"ready": False, "status": "not_ready"}, status_code=503)
+        return JSONResponse({"ready": True, "status": "ok"}, status_code=200)
 
     @app.get("/models", tags=["model"])
     @app.get("/api/models", tags=["model"])
@@ -403,11 +434,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         else:
             checkpoint, predictor = require_predictor()
         data = await _read_upload(file, settings)
-        info = await asyncio.wait_for(
-            _run_blocking(describe, data, settings),
-            timeout=settings.request_timeout_seconds,
-        )
+        try:
+            info = await asyncio.wait_for(
+                _run_blocking(describe, data, settings),
+                timeout=settings.request_timeout_seconds,
+            )
+        except asyncio.TimeoutError as exc:
+            raise DocumentError("processing_timeout", "Reading the document took too long.", status_code=504) from exc
         selected = _parse_pages(pages, info.page_count, settings)
+        total_pixels = sum(info.sizes[number - 1][0] * info.sizes[number - 1][1] for number in selected)
+        if total_pixels > settings.max_request_pixels:
+            raise DocumentError(
+                "request_pixel_budget_exceeded",
+                "The selected pages exceed the total pixel budget for one request.",
+                status_code=413,
+                hint=(
+                    f"Selected {total_pixels:,} pixels; the limit is {settings.max_request_pixels:,}. "
+                    "Select fewer pages, or raise MAX_REQUEST_PIXELS."
+                ),
+            )
         try:
             rendered = await asyncio.wait_for(
                 _run_blocking(render_pages, data, settings, selected, dpi),
@@ -417,32 +462,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise DocumentError("processing_timeout", "Rendering the document took too long.", status_code=504) from exc
 
         omitted = [number for number in range(1, info.page_count + 1) if number not in selected]
-        try:
-            if trufor_predictor is not None:
-                analysis = await asyncio.wait_for(
-                    _run_blocking(
-                        partial(analyze_trufor_pages, omitted_pages=omitted),
-                        rendered,
-                        trufor_predictor,
-                        settings,
-                    ),
-                    timeout=settings.request_timeout_seconds,
-                )
-            else:
-                analysis = await asyncio.wait_for(
-                    _run_blocking(partial(analyze_pages, omitted_pages=omitted), rendered, predictor, settings),
-                    timeout=settings.request_timeout_seconds,
-                )
-        except asyncio.TimeoutError as exc:
-            raise DocumentError(
-                "processing_timeout",
-                "Screening took too long and was stopped.",
-                status_code=504,
-                hint="Select fewer pages, lower the render DPI, or raise REQUEST_TIMEOUT_SECONDS and TRUFOR_MAX_SIDE.",
-            ) from exc
-        finally:
-            for page in rendered:
-                page.image.close()
+        async with app.state.inference_slots:
+            try:
+                if trufor_predictor is not None:
+                    analysis = await asyncio.wait_for(
+                        _run_blocking(
+                            partial(analyze_trufor_pages, omitted_pages=omitted),
+                            rendered,
+                            trufor_predictor,
+                            settings,
+                        ),
+                        timeout=settings.request_timeout_seconds,
+                    )
+                else:
+                    analysis = await asyncio.wait_for(
+                        _run_blocking(partial(analyze_pages, omitted_pages=omitted), rendered, predictor, settings),
+                        timeout=settings.request_timeout_seconds,
+                    )
+            except asyncio.TimeoutError as exc:
+                # Do not close the page images here. The worker thread still owns them and
+                # closes them in analyze_pages/analyze_trufor_pages when it finishes.
+                raise DocumentError(
+                    "processing_timeout",
+                    "Screening took too long and was stopped.",
+                    status_code=504,
+                    hint="Select fewer pages, lower the render DPI, or raise REQUEST_TIMEOUT_SECONDS and TRUFOR_MAX_SIDE.",
+                ) from exc
 
         if trufor_predictor is not None:
             if app.state.trufor_payload is None:

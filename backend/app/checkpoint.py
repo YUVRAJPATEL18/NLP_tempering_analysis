@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -65,18 +66,12 @@ def sha256_file(path: Path) -> str:
 def _load_torch_file(path: Path) -> dict:
     try:
         return torch.load(path, map_location="cpu", weights_only=True)
-    except Exception as exc:  # noqa: BLE001 - locally produced checkpoints may hold plain objects
-        logger.warning(
-            "checkpoint did not load with weights_only=True; retrying with weights_only=False. "
-            "Only load checkpoints you trust."
-        )
-        try:
-            return torch.load(path, map_location="cpu", weights_only=False)
-        except Exception as inner:  # noqa: BLE001
-            raise CheckpointError(
-                "The checkpoint file could not be read as a PyTorch archive.",
-                hint="Place the file produced by the training run at MODEL_CHECKPOINT_PATH.",
-            ) from inner
+    except Exception as exc:  # noqa: BLE001 - require restricted weight loading by default
+        logger.warning("checkpoint failed restricted weights_only=True load: %s", exc.__class__.__name__)
+        raise CheckpointError(
+            "The checkpoint file could not be loaded safely with weights_only=True.",
+            hint="Use a safe tensor checkpoint written by the training run (or convert legacy archives separately).",
+        ) from exc
 
 
 def _read_number(payload: dict, key: str) -> float:
@@ -107,7 +102,12 @@ def _check_shapes(state: dict) -> None:
         )
 
 
-def load_checkpoint(path: Path, *, threshold_override: float | None = None) -> LoadedCheckpoint:
+def load_checkpoint(
+    path: Path,
+    *,
+    threshold_override: float | None = None,
+    expected_sha256: str | None = None,
+) -> LoadedCheckpoint:
     if not path.exists():
         raise CheckpointError(
             "No checkpoint found at MODEL_CHECKPOINT_PATH.",
@@ -117,7 +117,22 @@ def load_checkpoint(path: Path, *, threshold_override: float | None = None) -> L
     if not path.is_file() or path.stat().st_size == 0:
         raise CheckpointError("MODEL_CHECKPOINT_PATH is not a non-empty file.")
 
+    digest = sha256_file(path)
+    if expected_sha256 is not None and expected_sha256.strip():
+        expected = expected_sha256.strip().lower()
+        if digest.lower() != expected:
+            raise CheckpointError(
+                "Checkpoint SHA-256 does not match MODEL_CHECKPOINT_SHA256. Loading was aborted before deserialization.",
+                hint=f"Expected {expected[:12]}..., got {digest[:12]}...",
+            )
+
     payload = _load_torch_file(path)
+    if isinstance(payload, dict) and "model_state_dict" in payload and STATE_KEY not in payload:
+        raise CheckpointError(
+            "This checkpoint uses the legacy `model_state_dict` key layout. The app serves the "
+            "`model` layout written by the current training run.",
+            hint="Convert the archive to the documented layout, or use the .pt file from the training run.",
+        )
     if not isinstance(payload, dict):
         raise CheckpointError(
             f"Checkpoint top level is {type(payload).__name__}, expected a dict with a `{STATE_KEY}` entry."
@@ -156,7 +171,7 @@ def load_checkpoint(path: Path, *, threshold_override: float | None = None) -> L
     model.eval()
 
     threshold = _read_number(payload, "threshold")
-    if not 0.0 < threshold <= 1.0:
+    if not math.isfinite(threshold) or not 0.0 < threshold <= 1.0:
         raise CheckpointError(f"Checkpoint `threshold` must be inside (0, 1]; got {threshold}.")
 
     crop_side = int(payload["crop"])
@@ -171,6 +186,14 @@ def load_checkpoint(path: Path, *, threshold_override: float | None = None) -> L
     if top_pixels <= 0 or top_pixels > crop_side * crop_side:
         raise CheckpointError(
             f"Checkpoint `top_pixels` is {top_pixels}; expected 1..{crop_side * crop_side}."
+        )
+
+    epoch_value = payload["epoch"]
+    if isinstance(epoch_value, bool) or not isinstance(epoch_value, (int, float)):
+        raise CheckpointError(f"Checkpoint `epoch` must be a number; got {epoch_value!r}.")
+    if not isinstance(payload["val_metrics"], dict):
+        raise CheckpointError(
+            f"Checkpoint `val_metrics` must be a dict; got {type(payload['val_metrics']).__name__}."
         )
 
     notes: list[str] = []
@@ -190,9 +213,9 @@ def load_checkpoint(path: Path, *, threshold_override: float | None = None) -> L
         threshold = override
         sources["threshold"] = "MODEL_PAGE_THRESHOLD"
 
-    for parameter in model.parameters():
-        if not torch.isfinite(parameter).all():
-            raise CheckpointError("Checkpoint weights contain NaN or Inf values.")
+    for name, tensor in model.state_dict().items():
+        if torch.is_floating_point(tensor) and not torch.isfinite(tensor).all():
+            raise CheckpointError(f"Checkpoint tensor `{name}` contains NaN or Inf values.")
 
     metadata = ModelMetadata(
         architecture=architecture,
@@ -200,8 +223,8 @@ def load_checkpoint(path: Path, *, threshold_override: float | None = None) -> L
         infer_stride=infer_stride,
         top_pixels=top_pixels,
         page_threshold=threshold,
-        epoch=int(payload["epoch"]) if isinstance(payload["epoch"], (int, float)) else None,
-        val_metrics=payload["val_metrics"] if isinstance(payload["val_metrics"], dict) else {},
+        epoch=int(payload["epoch"]),
+        val_metrics=payload["val_metrics"],
         sources=sources,
         notes=notes,
     )
@@ -210,7 +233,7 @@ def load_checkpoint(path: Path, *, threshold_override: float | None = None) -> L
         model=model,
         metadata=metadata,
         filename=path.name,
-        sha256=sha256_file(path),
+        sha256=digest,
         size_bytes=path.stat().st_size,
         parameter_count=sum(parameter.numel() for parameter in model.parameters()),
         state_keys=len(state),
@@ -229,21 +252,31 @@ class Predictor:
         # The reference enables autocast only on CUDA.
         self.amp = self.device == "cuda"
 
-    def score_tiles(self, images: list) -> list[tuple[float, np.ndarray]]:
-        """Return ``(tile_score, probability_map_uint8)`` per tile, in input order."""
+    def score_tiles(self, images) -> list[tuple[float, np.ndarray]]:
+        """Return ``(tile_score, probability_map_uint8)`` per tile, in input order.
+
+        ``images`` may be a generator. Only one batch of tile images is held at a time.
+        """
         outputs: list[tuple[float, np.ndarray]] = []
-        if not images:
-            return outputs
+        batch: list = []
         with torch.inference_mode():
-            for start in range(0, len(images), self.batch_size):
-                batch = images[start : start + self.batch_size]
-                tensor = torch.from_numpy(preprocess.batch_model_inputs(batch)).to(self.device)
-                with torch.autocast(device_type=self.device, enabled=self.amp):
-                    logits = self.model(tensor)
-                probabilities = torch.sigmoid(logits.float()).cpu().numpy()[:, 0]
-                for index in range(probabilities.shape[0]):
-                    prob_map = probabilities[index]
-                    score = preprocess.top_pixel_mean(prob_map, self.metadata.top_pixels)
-                    quantized = np.clip(prob_map * 255.0, 0, 255).astype(np.uint8)
-                    outputs.append((score, quantized))
+            for image in images:
+                batch.append(image)
+                if len(batch) >= self.batch_size:
+                    self._score_batch(batch, outputs)
+                    batch = []
+            if batch:
+                self._score_batch(batch, outputs)
         return outputs
+
+    def _score_batch(self, batch: list, outputs: list[tuple[float, np.ndarray]]) -> None:
+        tensor = torch.from_numpy(preprocess.batch_model_inputs(batch)).to(self.device)
+        with torch.autocast(device_type=self.device, enabled=self.amp):
+            logits = self.model(tensor)
+        # Keep the reference float32 topk aggregation on the model's own tensor.
+        probabilities = torch.sigmoid(logits.float())
+        for index in range(probabilities.shape[0]):
+            prob_map = probabilities[index, 0]
+            score = preprocess.top_pixel_mean_tensor(prob_map, self.metadata.top_pixels)
+            quantized = torch.clamp(prob_map * 255.0, 0, 255).to(torch.uint8).cpu().numpy()
+            outputs.append((score, quantized))

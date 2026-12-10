@@ -1,0 +1,106 @@
+{
+  "generated_at": "2026-12-10T20:20:41.727312+00:00",
+  "git_revision": "35ecee6b4eb010f6075fe37314bc32b168dbd176",
+  "config_hash": "2e04123e3e91cf5b96ef6d64ceca179c19a2bb9dc71c87b5ed6119c6a6ce584f",
+  "checkpoint": {
+    "checkpoint_sha256": "03bdfe0a08356f611869f22b548c1422f1fb6e00e2b1bb1f8b3e49df1ac5231b",
+    "checkpoint_filename": "unet_best.pt",
+    "checkpoint_size_bytes": 97921345,
+    "arch": "resnet34_unet_hp_v1",
+    "epoch": 26,
+    "threshold": 0.9999959170818329,
+    "crop": 512,
+    "stride": 384,
+    "top_pixels": 200,
+    "state_dict_entries": 268,
+    "state_dict_keys_sample": [
+      "head.bias",
+      "head.weight",
+      "layers.0.0.bn1.bias",
+      "layers.0.0.bn1.num_batches_tracked",
+      "layers.0.0.bn1.running_mean",
+      "layers.0.0.bn1.running_var",
+      "layers.0.0.bn1.weight",
+      "layers.0.0.bn2.bias"
+    ],
+    "top_level_keys": [
+      "arch",
+      "crop",
+      "epoch",
+      "model",
+      "stride",
+      "threshold",
+      "top_pixels",
+      "val_metrics"
+    ],
+    "saved_val_metrics": {
+      "n_pages": 590,
+      "threshold": 0.9999959170818329,
+      "accuracy": 0.9627118644067797,
+      "balanced_accuracy": 0.9627118644067797,
+      "roc_auc": 0.9884286124676817,
+      "average_precision": 0.9875961423296691,
+      "confusion_tn_fp_fn_tp": [
+        282,
+        13,
+        9,
+        286
+      ]
+    }
+  },
+  "artifacts": {
+    "metrics.json": "cc81ed0544cc0b6c0556a3be9670f438da6538a8df1b01afb9eede077de78f43",
+    "history.json": "83e95fb21757d09eddfba239752e9f4168996f615309aa649eb5de968fd17ff1",
+    "predictions.csv": "73d19b2a894ed864359f80d01172589e1142199230ea590cba977f77d09535d6",
+    "aiforge_unet_inference_reference.py": "904dedc0a9c551868e377af33bc6f62bbc6a507426ee5a41ccc303c64ae5ddb9"
+  },
+  "metrics_json": {
+    "best_epoch": 26,
+    "validation": {
+      "n_pages": 590,
+      "threshold": 0.9999959170818329,
+      "accuracy": 0.9627118644067797,
+      "balanced_accuracy": 0.9627118644067797,
+      "roc_auc": 0.9884286124676817,
+      "average_precision": 0.9875961423296691,
+      "confusion_tn_fp_fn_tp": [
+        282,
+        13,
+        9,
+        286
+      ]
+    },
+    "holdout": {
+      "n_pages": 594,
+      "threshold": 0.9999959170818329,
+      "accuracy": 0.9595959595959596,
+      "balanced_accuracy": 0.9595959595959596,
+      "roc_auc": 0.9905225090410276,
+      "average_precision": 0.9927654498770401,
+      "confusion_tn_fp_fn_tp": [
+        285,
+        12,
+        12,
+        285
+      ]
+    }
+  },
+  "comparison": {
+    "validation_threshold_equal": true,
+    "validation_accuracy_equal": true,
+    "validation_roc_auc_equal": true,
+    "validation_average_precision_equal": true,
+    "best_epoch_in_history": true,
+    "history_length": 30
+  },
+  "environment": {
+    "python": "3.13.7",
+    "torch": "2.15.0",
+    "platform": "macOS-15.6.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64"
+  },
+  "notes": [
+    "The checkpoint hash is computed from the served file. It is not inserted into historical metrics.",
+    "A matching hash does not by itself prove that the historical run produced this file; it shows the artifacts agree."
+  ]
+}

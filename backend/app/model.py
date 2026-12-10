@@ -5,8 +5,8 @@ extracted from the training script ``train_aiforge_unet.py`` after training. The
 architecture, the six-channel input construction, the decoder and the output upsampling
 are kept byte-for-byte equivalent so a page score can be reproduced.
 
-Input is RGB float in ``[0, 1]``. The model normalizes RGB itself and adds the high-pass
-residual channel, so the backend must never normalize the image again.
+Input is RGB float in ``[0, 1]``. The model normalizes RGB itself and adds three high-pass
+residual channels, so the backend must never normalize the image again.
 """
 
 from __future__ import annotations

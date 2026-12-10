@@ -1,0 +1,15 @@
+# Evaluation configuration used by the verified Phase 3 recomputation.
+seed: 20261210
+bootstrap_resamples: 2000
+bootstrap_unit: pair
+threshold: 0.9999959170818329
+predictions: artifacts/benchmarks/predictions.csv
+metrics: artifacts/benchmarks/metrics.json
+checkpoint: artifacts/models/unet_best.pt
+output: research/results/holdout_metrics.json
+figures:
+  formats: [svg, png]
+  dpi: 300
+notes:
+  - The threshold is the saved historical value. It was not tuned here.
+  - The holdout is a split of the AIForge-Doc v2 TrainingSet, not the official TestingSet.

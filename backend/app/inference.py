@@ -113,8 +113,7 @@ def analyze_page(page: PageImage, predictor: Predictor, settings: Settings) -> d
             hint="Lower the PDF render DPI, split the page, or raise MAX_TILES_PER_PAGE.",
         )
 
-    tile_images = [preprocess.extract_tile(image, tile, metadata.crop_side) for tile in tiles]
-    outputs = predictor.score_tiles(tile_images)
+    outputs = predictor.score_tiles(preprocess.iter_tiles(image, tiles, metadata.crop_side))
     scores = [score for score, _ in outputs]
     page_value = preprocess.page_score(scores)
     above_threshold = preprocess.model_score_to_label(page_value, metadata.page_threshold)
@@ -136,6 +135,7 @@ def analyze_page(page: PageImage, predictor: Predictor, settings: Settings) -> d
     )
 
     return {
+        "model_id": "unet",
         "page_number": page.page_number,
         "width": image.width,
         "height": image.height,
@@ -144,23 +144,25 @@ def analyze_page(page: PageImage, predictor: Predictor, settings: Settings) -> d
         "crop_side": metadata.crop_side,
         "infer_stride": metadata.infer_stride,
         "top_pixels": metadata.top_pixels,
-        "score": round(float(page_value), 9),
+        "score": float(page_value),
         "score_kind": "model_score",
+        "score_basis": "max_tile_top_k_mean",
+        "window_score_basis": "top_k_pixel_mean",
         "score_is_calibrated_probability": False,
         "threshold": metadata.page_threshold,
         "threshold_source": metadata.sources.get("threshold"),
         "above_threshold": above_threshold,
         "label": language.label_for(above_threshold),
         "headline": language.status_for(above_threshold),
-        "top_tile_scores": [round(float(item.score), 9) for item in ranked],
+        "top_tile_scores": [float(item.score) for item in ranked],
         "candidate_tiles": [
-            {**item.tile.as_dict(), "score": round(float(item.score), 9), "rank": index + 1}
+            {**item.tile.as_dict(), "score": float(item.score), "rank": index + 1}
             for index, item in enumerate(candidates)
         ],
         "ranked_tiles": [
             {
                 **item.tile.as_dict(),
-                "score": round(float(item.score), 9),
+                "score": float(item.score),
                 "rank": index + 1,
                 "above_threshold": item.score >= metadata.page_threshold,
             }
@@ -168,6 +170,11 @@ def analyze_page(page: PageImage, predictor: Predictor, settings: Settings) -> d
         ],
         "heatmap": heatmap,
         "preview": encode_preview(image, settings.preview_max_side),
+        "model_input": {
+            "width": image.width,
+            "height": image.height,
+            "resized": False,
+        },
     }
 
 
@@ -179,11 +186,24 @@ def analyze_pages(
     omitted_pages: list[int] | None = None,
 ) -> dict:
     results = []
-    for page in pages:
-        results.append(analyze_page(page, predictor, settings))
-        page.image.close()
+    small_pages: list[int] = []
+    crop_side = predictor.metadata.crop_side
+    try:
+        for page in pages:
+            if page.image.width < crop_side or page.image.height < crop_side:
+                small_pages.append(page.page_number)
+            results.append(analyze_page(page, predictor, settings))
+    finally:
+        for page in pages:
+            page.image.close()
 
     warnings = [language.SCORE_WARNING, language.TILE_WARNING]
+    if small_pages:
+        warnings.append(
+            f"Page(s) {', '.join(str(number) for number in small_pages)} are smaller than the {crop_side} px "
+            "model crop and were white-padded for scoring; scores can reflect padded border pixels outside "
+            "the visible page heatmap."
+        )
     if any(page.render_dpi for page in pages):
         warnings.append(
             "PDF pages were rasterized locally at the requested DPI. Coordinates are in the "

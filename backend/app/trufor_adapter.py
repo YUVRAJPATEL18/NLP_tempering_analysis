@@ -15,7 +15,6 @@ from __future__ import annotations
 import base64
 import io
 import logging
-import os
 import sys
 import threading
 from dataclasses import dataclass
@@ -25,9 +24,11 @@ import numpy as np
 from PIL import Image
 
 from . import language, preprocess
+from .checkpoint import sha256_file
+from .config import resolve_project_path
+from .documents import PageImage
 from .errors import AppError
 from .inference import _heatmap_rgba, encode_preview
-from .documents import PageImage
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ MAX_RANKED_TILES = 5
 
 @dataclass
 class TruForOutput:
-    score: float
+    score: float | None
     probability_map: np.ndarray  # float32, [0, 1], at the model input size
     input_size: tuple[int, int]  # (width, height) actually sent to the model
 
@@ -47,10 +48,20 @@ class TruForOutput:
 class TruForPredictor:
     """Lazily loads the authors' model once, then scores one image at a time."""
 
-    def __init__(self, code_path: Path, weights_path: Path, max_side: int) -> None:
-        self.code_path = code_path
-        self.weights_path = weights_path
+    def __init__(
+        self,
+        code_path: Path,
+        weights_path: Path,
+        max_side: int,
+        *,
+        expected_weights_sha256: str | None = None,
+        allow_legacy_load: bool = False,
+    ) -> None:
+        self.code_path = code_path.expanduser().resolve()
+        self.weights_path = weights_path.expanduser().resolve()
         self.max_side = max_side
+        self.expected_weights_sha256 = expected_weights_sha256
+        self.allow_legacy_load = allow_legacy_load
         self._model = None
         self._epoch: int | None = None
         self._lock = threading.Lock()
@@ -71,27 +82,57 @@ class TruForPredictor:
                 return
             import torch  # local import keeps server start-up light
 
+            if self.expected_weights_sha256 and self.expected_weights_sha256.strip():
+                digest = sha256_file(self.weights_path)
+                expected = self.expected_weights_sha256.strip().lower()
+                if digest.lower() != expected:
+                    raise AppError(
+                        "trufor_weights_mismatch",
+                        "TruFor weights SHA-256 does not match TRUFOR_WEIGHTS_SHA256. Loading was aborted.",
+                        status_code=503,
+                        hint=f"Expected {expected[:12]}..., got {digest[:12]}...",
+                    )
+
             root = str(self.code_path)
             if root not in sys.path:
                 sys.path.insert(0, root)
-            previous = os.getcwd()
-            os.chdir(root)  # the authors' config resolves its relative paths from here
+
+            from lib.config import config
+
+            cfg = config.clone()
+            cfg.defrost()
+            cfg.merge_from_file(str(self.code_path / "lib" / "config" / CONFIG_NAME))
+            cfg.merge_from_list(["TEST.MODEL_FILE", str(self.weights_path)])
+            cfg.freeze()
+
+            from lib.models.cmx.builder_np_conf import EncoderDecoder
+
+            model = EncoderDecoder(cfg=cfg)
+
             try:
-                from lib.config import config
-
-                cfg = config.clone()
-                cfg.defrost()
-                cfg.merge_from_file(str(self.code_path / "lib" / "config" / CONFIG_NAME))
-                cfg.merge_from_list(["TEST.MODEL_FILE", str(self.weights_path)])
-                cfg.freeze()
-
-                from lib.models.cmx.builder_np_conf import EncoderDecoder
-
-                model = EncoderDecoder(cfg=cfg)
-            finally:
-                os.chdir(previous)
-
-            checkpoint = torch.load(str(self.weights_path), map_location="cpu", weights_only=False)
+                checkpoint = torch.load(str(self.weights_path), map_location="cpu", weights_only=True)
+            except Exception as exc:  # noqa: BLE001 - restricted load by default, no silent fallback
+                pinned = bool(self.expected_weights_sha256 and self.expected_weights_sha256.strip())
+                if not (self.allow_legacy_load and pinned):
+                    raise AppError(
+                        "trufor_checkpoint_unsafe",
+                        "The TruFor weights could not be loaded with restricted deserialization.",
+                        status_code=503,
+                        hint=(
+                            "The official .pth.tar archive is a legacy pickle. Pin TRUFOR_WEIGHTS_SHA256 "
+                            "and set TRUFOR_ALLOW_LEGACY_LOAD=1 only if you trust that exact file."
+                        ),
+                    ) from exc
+                logger.warning(
+                    "TruFor weights are a legacy pickle; loading because SHA-256 is pinned and legacy load is enabled"
+                )
+                checkpoint = torch.load(str(self.weights_path), map_location="cpu", weights_only=False)
+            if not isinstance(checkpoint, dict) or "state_dict" not in checkpoint:
+                raise AppError(
+                    "trufor_checkpoint_layout",
+                    "The TruFor archive does not contain a `state_dict` entry.",
+                    status_code=503,
+                )
             model.load_state_dict(checkpoint["state_dict"])
             model.eval()
             self._epoch = int(checkpoint["epoch"]) if "epoch" in checkpoint else None
@@ -108,7 +149,7 @@ class TruForPredictor:
 
         self.load()
         limit = max_side or self.max_side
-        working = image.convert("RGB")
+        working = image if image.mode == "RGB" else image.convert("RGB")
         if max(working.size) > limit:
             scale = limit / max(working.size)
             working = working.resize(
@@ -121,15 +162,15 @@ class TruForPredictor:
         tensor = torch.from_numpy(np.ascontiguousarray(array.transpose(2, 0, 1)))[None]
         with self._lock, torch.inference_mode():
             out, _conf, det, _npp = self._model(tensor)
-            score = float(torch.sigmoid(det).item()) if det is not None else 0.0
+            score = float(torch.sigmoid(det).item()) if det is not None else None
             probability = torch.softmax(out.float(), dim=1)[0, 1].cpu().numpy().astype(np.float32)
         return TruForOutput(score=score, probability_map=probability, input_size=working.size)
 
 
 def availability(settings) -> dict:
     """Describe whether TruFor can run, without loading it."""
-    code = Path(settings.trufor_code_path).expanduser() if settings.trufor_code_path else None
-    weights = Path(settings.trufor_weights_path).expanduser() if settings.trufor_weights_path else None
+    code = resolve_project_path(settings.trufor_code_path) if settings.trufor_code_path else None
+    weights = resolve_project_path(settings.trufor_weights_path) if settings.trufor_weights_path else None
     code_ok = bool(code and (code / "lib" / "config" / CONFIG_NAME).is_file())
     weights_ok = bool(weights and weights.is_file())
     missing = []
@@ -199,12 +240,27 @@ def analyze_trufor_page(page: PageImage, predictor: TruForPredictor, settings) -
         scored.append((tile, float(probability[y0:y1, x0:x1].mean())))
 
     threshold = float(settings.trufor_score_threshold)
-    above = result.score >= threshold
+    if result.score is None:
+        page_score = None
+        score_kind = "unavailable"
+        score_basis = "unavailable"
+        above = False
+        label = "score_unavailable"
+        headline = language.TRUFOR_SCORE_UNAVAILABLE
+    else:
+        page_score = float(result.score)
+        score_kind = "model_score"
+        score_basis = "whole_image_detection_head"
+        above = page_score >= threshold
+        label = language.label_for(above)
+        headline = language.trufor_status_for(above)
+
     ranked = sorted(scored, key=lambda item: item[1], reverse=True)
     candidates = [item for item in ranked if item[1] >= threshold][:MAX_CANDIDATE_TILES]
 
     resized = result.input_size != image.size
     return {
+        "model_id": "trufor",
         "page_number": page.page_number,
         "width": image.width,
         "height": image.height,
@@ -213,23 +269,25 @@ def analyze_trufor_page(page: PageImage, predictor: TruForPredictor, settings) -
         "crop_side": 512,
         "infer_stride": 384,
         "top_pixels": 0,
-        "score": round(float(result.score), 9),
-        "score_kind": "model_score",
+        "score": page_score,
+        "score_kind": score_kind,
+        "score_basis": score_basis,
+        "window_score_basis": "localization_map_window_mean",
         "score_is_calibrated_probability": False,
         "threshold": threshold,
-        "threshold_source": "display line, not a validated operating point",
+        "threshold_source": "visual display reference only, not a validated operating point",
         "above_threshold": above,
-        "label": language.label_for(above),
-        "headline": language.trufor_status_for(above),
-        "top_tile_scores": [round(float(score), 9) for _, score in ranked[:MAX_RANKED_TILES]],
+        "label": label,
+        "headline": headline,
+        "top_tile_scores": [float(score) for _, score in ranked[:MAX_RANKED_TILES]],
         "candidate_tiles": [
-            {**tile.as_dict(), "score": round(float(score), 9), "rank": index + 1}
+            {**tile.as_dict(), "score": float(score), "rank": index + 1}
             for index, (tile, score) in enumerate(candidates)
         ],
         "ranked_tiles": [
             {
                 **tile.as_dict(),
-                "score": round(float(score), 9),
+                "score": float(score),
                 "rank": index + 1,
                 "above_threshold": score >= threshold,
             }
@@ -264,10 +322,14 @@ def analyze_trufor_pages(
         language.TRUFOR_SCOPE_WARNING,
         language.TRUFOR_LICENCE_WARNING,
         (
-            "Area scores are the mean of the TruFor map inside each 512 px window. They show where the "
-            "model reacted. They are not per-window TruFor scores."
+            "The page score comes from TruFor's whole-image detection head. Window scores are the mean of "
+            "the TruFor localization map inside each 512 px window and are not per-window detection scores."
         ),
     ]
+    if any(result["score"] is None for result in results):
+        warnings.append(
+            "TruFor did not return a detection-head score for at least one page, so no automated flag was raised."
+        )
     if any(result["model_input"]["resized"] for result in results):
         warnings.append(
             f"At least one page was scaled down to {settings.trufor_max_side} px on its long side before "
@@ -282,8 +344,8 @@ def analyze_trufor_pages(
         warnings.append(f"Pages not analyzed in this request: {', '.join(str(number) for number in omitted_pages)}.")
     if any(result["above_threshold"] for result in results):
         warnings.append(
-            "TruFor scored at least one page above the display line. This is a general forgery signal, not a "
-            "finding about who edited the page or how."
+            "TruFor's whole-image detection score exceeded the visual display reference line on at least one page. "
+            "This is a general forgery signal, not a finding about who edited the page or how."
         )
     return {"pages": results, "warnings": warnings}
 
