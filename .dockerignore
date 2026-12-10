@@ -1,0 +1,11 @@
+.git
+.venv
+node_modules
+frontend/dist
+artifacts/models
+uploads
+**/__pycache__
+.pytest_cache
+.env
+*.pt
+*.pth

@@ -1,0 +1,45 @@
+# Checkpoints and model weights (never commit these)
+*.pt
+*.pth
+*.ckpt
+*.onnx
+artifacts/models/*
+!artifacts/models/.gitkeep
+
+# Chat attachments (private documents) and local tool state
+.cloud-attachments/
+.freebuff/
+
+# Uploads and temporary render output
+uploads/
+tmp/
+*.upload
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Optional TruFor code and weights (nonprofit research licence, never committed)
+artifacts/trufor/

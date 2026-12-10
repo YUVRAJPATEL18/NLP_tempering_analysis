@@ -1,0 +1,490 @@
+"""FastAPI application for AI-assisted document local-edit screening."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from functools import partial
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from . import __version__, language
+from .benchmarks import load_benchmarks
+from .checkpoint import CheckpointError, LoadedCheckpoint, Predictor, load_checkpoint
+from .config import Settings, get_settings
+from .documents import describe, render_pages
+from .errors import AppError, DocumentError
+from .inference import analyze_pages
+from .parity import parity_status
+from .schemas import ErrorResponse, HealthResponse, InspectResponse, ModelInfo, PredictResponse
+from .trufor import trufor_model
+from .trufor_adapter import TruForPredictor, analyze_trufor_pages, availability as trufor_state
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logger = logging.getLogger("forensics")
+
+SUPPORTED_MODELS = ("unet", "trufor")
+
+
+def _trufor_payload(settings: Settings, predictor: TruForPredictor) -> dict:
+    from .checkpoint import sha256_file
+
+    path = Path(settings.trufor_weights_path or "")
+    return {
+        "checkpoint_filename": path.name,
+        "checkpoint_sha256": sha256_file(path) if path.is_file() else "",
+        "architecture": "trufor_cmx_segformer_b2",
+        "task": "general_image_forgery_screening",
+        "crop_side": 512,
+        "infer_stride": 384,
+        "top_pixels": 0,
+        "page_threshold": settings.trufor_score_threshold,
+        "threshold_source": "display line, not a validated operating point",
+        "epoch": predictor.epoch,
+        "val_metrics": {},
+        "score_kind": "model_score",
+        "score_is_calibrated_probability": False,
+        "metadata_sources": {
+            "threshold": "TRUFOR_SCORE_THRESHOLD (display line only)",
+            "crop": "coarse 512 px windows over the TruFor map",
+            "stride": "coarse 384 px window stride",
+            "top_pixels": "not used by TruFor",
+        },
+        "metadata_notes": [language.TRUFOR_SCOPE_WARNING, language.TRUFOR_LICENCE_WARNING],
+    }
+
+
+def _checkpoint_payload(checkpoint: LoadedCheckpoint) -> dict:
+    metadata = checkpoint.metadata
+    return {
+        "checkpoint_filename": checkpoint.filename,
+        "checkpoint_sha256": checkpoint.sha256,
+        "architecture": metadata.architecture,
+        "task": "ai_inpaint_local_edit_screening",
+        "crop_side": metadata.crop_side,
+        "infer_stride": metadata.infer_stride,
+        "top_pixels": metadata.top_pixels,
+        "page_threshold": metadata.page_threshold,
+        "threshold_source": metadata.sources.get("threshold"),
+        "epoch": metadata.epoch,
+        "val_metrics": metadata.val_metrics,
+        "score_kind": "model_score",
+        "score_is_calibrated_probability": False,
+        "metadata_sources": metadata.sources,
+        "metadata_notes": metadata.notes,
+    }
+
+
+def _parse_pages(raw: str | None, page_count: int, settings: Settings) -> list[int]:
+    if raw is None or raw.strip() == "" or raw.strip().lower() == "all":
+        pages = list(range(1, page_count + 1))
+    else:
+        pages = []
+        for piece in raw.replace(";", ",").split(","):
+            piece = piece.strip()
+            if not piece:
+                continue
+            try:
+                page_number = int(piece)
+            except ValueError as exc:
+                raise DocumentError(
+                    "invalid_page_selection",
+                    "Page selection must be a comma-separated list of page numbers.",
+                ) from exc
+            if not 1 <= page_number <= page_count:
+                raise DocumentError("invalid_page_selection", f"Page {page_number} is outside 1-{page_count}.")
+            pages.append(page_number)
+        if not pages:
+            raise DocumentError("invalid_page_selection", "No pages selected.")
+        pages = sorted(set(pages))
+
+    if len(pages) > settings.max_pages_per_request:
+        raise DocumentError(
+            "too_many_selected_pages",
+            f"Select at most {settings.max_pages_per_request} pages per request.",
+            hint="Analyze the document in several requests, one page group at a time.",
+        )
+    return pages
+
+
+async def _read_upload(upload: UploadFile, settings: Settings) -> bytes:
+    limit = int(settings.max_upload_mb * 1024 * 1024)
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise DocumentError(
+                "file_too_large",
+                f"File exceeds the {settings.max_upload_mb:g} MB limit.",
+                status_code=413,
+            )
+        chunks.append(chunk)
+    if total == 0:
+        raise DocumentError("empty_file", "The uploaded file is empty.", status_code=400)
+    return b"".join(chunks)
+
+
+async def _run_blocking(function, *args):
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, function, *args)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    frontend_dist = Path(settings.frontend_dist)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.checkpoint = None
+        app.state.predictor = None
+        app.state.setup_error = None
+        app.state.trufor = None
+        app.state.trufor_payload = None
+        try:
+            checkpoint = await _run_blocking(
+                lambda: load_checkpoint(
+                    settings.checkpoint_path,
+                    threshold_override=settings.model_page_threshold,
+                )
+            )
+        except CheckpointError as exc:
+            app.state.setup_error = {"code": exc.code, "message": exc.message, "hint": exc.hint}
+            logger.error("model not available: %s", exc.message)
+        except Exception:  # noqa: BLE001 - report, do not crash the server silently
+            logger.exception("unexpected error while loading the checkpoint")
+            app.state.setup_error = {
+                "code": "model_error",
+                "message": "The checkpoint could not be loaded. Screening is disabled until this is fixed.",
+                "hint": "Check the server log and MODEL_CHECKPOINT_PATH.",
+            }
+        else:
+            app.state.checkpoint = checkpoint
+            app.state.predictor = Predictor(checkpoint, batch_size=settings.inference_batch_size)
+            logger.info(
+                "loaded checkpoint %s (sha256 %s..., epoch %s, threshold %.6f, crop %d, stride %d, top %d)",
+                checkpoint.filename,
+                checkpoint.sha256[:12],
+                checkpoint.metadata.epoch,
+                checkpoint.metadata.page_threshold,
+                checkpoint.metadata.crop_side,
+                checkpoint.metadata.infer_stride,
+                checkpoint.metadata.top_pixels,
+            )
+
+        trufor = trufor_state(settings)
+        if trufor["available"]:
+            app.state.trufor = TruForPredictor(
+                Path(settings.trufor_code_path or ""),
+                Path(settings.trufor_weights_path or ""),
+                settings.trufor_max_side,
+            )
+            logger.info("TruFor files found; the model loads on first use")
+        else:
+            logger.info("TruFor not available: %s", trufor["reason"])
+        yield
+
+    app = FastAPI(
+        title="Document Local-Edit Screening API",
+        description=language.TASK_SCOPE,
+        version=__version__,
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["*"],
+        )
+    if settings.hosts and settings.hosts != ["*"]:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.hosts)
+
+    def require_predictor() -> tuple[LoadedCheckpoint, Predictor]:
+        if app.state.setup_error:
+            error = app.state.setup_error
+            raise AppError(error["code"], error["message"], status_code=503, hint=error.get("hint"))
+        if app.state.predictor is None or app.state.checkpoint is None:
+            raise AppError(
+                "model_not_configured",
+                language.MODEL_NOT_CONFIGURED_MESSAGE,
+                status_code=503,
+            )
+        return app.state.checkpoint, app.state.predictor
+
+    @app.exception_handler(AppError)
+    async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
+        return JSONResponse(exc.to_dict(), status_code=exc.status_code)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": f"http_{exc.status_code}", "message": str(exc.detail)}},
+            status_code=exc.status_code,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(
+            {
+                "error": {
+                    "code": "invalid_request",
+                    "message": "The request fields are not valid.",
+                    "hint": "Send multipart form data with a `file` field; `pages`, `dpi` and `model` are optional.",
+                }
+            },
+            status_code=422,
+        )
+
+    @app.get("/health", response_model=HealthResponse, tags=["system"])
+    @app.get("/api/health", response_model=HealthResponse, tags=["system"])
+    async def health() -> HealthResponse:
+        checkpoint: LoadedCheckpoint | None = app.state.checkpoint
+        limits = {
+            "max_upload_mb": settings.max_upload_mb,
+            "max_pdf_pages": settings.max_pdf_pages,
+            "max_pages_per_request": settings.max_pages_per_request,
+            "max_page_pixels": settings.max_page_pixels,
+            "max_tiles_per_page": settings.max_tiles_per_page,
+        }
+        if app.state.setup_error:
+            error = app.state.setup_error
+            missing = "No checkpoint found" in error["message"]
+            return HealthResponse(
+                status="model_not_configured" if missing else "model_error",
+                ready=False,
+                version=__version__,
+                setup_error={"code": error["code"], "message": error["message"], "hint": error.get("hint")},
+                limits=limits,
+            )
+        return HealthResponse(
+            status="ok" if checkpoint else "model_not_configured",
+            ready=checkpoint is not None,
+            version=__version__,
+            checkpoint_filename=checkpoint.filename if checkpoint else None,
+            page_threshold=checkpoint.metadata.page_threshold if checkpoint else None,
+            limits=limits,
+        )
+
+    @app.get("/models", tags=["model"])
+    @app.get("/api/models", tags=["model"])
+    async def models():
+        checkpoint: LoadedCheckpoint | None = app.state.checkpoint
+        unet = {
+            "id": "unet",
+            "name": "U-Net (ResNet-34 encoder)",
+            "available": checkpoint is not None,
+            "status": "ready" if checkpoint is not None else "model_not_configured",
+            "architecture": checkpoint.metadata.architecture if checkpoint else None,
+            "default": True,
+        }
+        return {
+            "models": [unet, trufor_model(settings)],
+            "fusion": {
+                "available": False,
+                "message": (
+                    "Scores are not averaged or ensembled. A fusion would need grouped validation "
+                    "and an untouched independent evaluation before it could be reported."
+                ),
+            },
+        }
+
+    @app.get("/model-info", response_model=ModelInfo, tags=["model"])
+    @app.get("/api/model-info", response_model=ModelInfo, tags=["model"])
+    async def model_info() -> ModelInfo:
+        checkpoint, _ = require_predictor()
+        metadata = checkpoint.metadata
+        return ModelInfo(
+            **_checkpoint_payload(checkpoint),
+            preprocessing={
+                "input_to_model": "RGB float in [0, 1]; the model normalizes and adds the high-pass channel",
+                "high_pass": "x - 3x3 mean(x), scaled by 10, concatenated after ImageNet-normalized RGB",
+                "resize": None,
+                "crop_padding": "white (255, 255, 255) padding to the full crop size",
+            },
+            tiling={
+                "crop_side": metadata.crop_side,
+                "stride": metadata.infer_stride,
+                "top_pixels": metadata.top_pixels,
+                "aggregation": "page score = maximum tile score",
+                "tile_score": f"mean of the top {metadata.top_pixels} pixel probabilities",
+                "edge_handling": "final row/column tile aligned to the far page edge",
+                "localization": "coarse candidate tiles plus an approximate model heatmap, not a mask",
+            },
+            parameter_count=checkpoint.parameter_count,
+            checkpoint_size_bytes=checkpoint.size_bytes,
+            task_scope=language.TASK_SCOPE,
+            limitations=[
+                language.TILE_WARNING,
+                language.SCORE_WARNING,
+                language.METRICS_SCOPE_WARNING,
+                "The threshold is the saved checkpoint value. It is not a calibrated decision boundary.",
+                "Trained on AIForge-Doc v2 only. Behaviour on other generators, issuers, languages, scanners, printed copies or manual edits is not established.",
+                "No issuer verification, no signature validation, no metadata analysis, and no verified pixel-level mask.",
+            ],
+            parity=parity_status(settings),
+        )
+
+    @app.get("/benchmarks", tags=["model"])
+    @app.get("/api/benchmarks", tags=["model"])
+    async def benchmarks():
+        return load_benchmarks(settings, app.state.checkpoint)
+
+    @app.post("/inspect", response_model=InspectResponse, tags=["analysis"], responses={415: {"model": ErrorResponse}})
+    @app.post("/api/inspect", response_model=InspectResponse, tags=["analysis"], responses={415: {"model": ErrorResponse}})
+    async def inspect_document(file: UploadFile = File(...)) -> InspectResponse:
+        data = await _read_upload(file, settings)
+        try:
+            info = await asyncio.wait_for(
+                _run_blocking(describe, data, settings),
+                timeout=settings.request_timeout_seconds,
+            )
+        except asyncio.TimeoutError as exc:
+            raise DocumentError("processing_timeout", "The document took too long to inspect.", status_code=504) from exc
+        return InspectResponse(
+            kind=info.kind,
+            page_count=info.page_count,
+            pages=[
+                {"page_number": index + 1, "width": width, "height": height}
+                for index, (width, height) in enumerate(info.sizes)
+            ],
+            render_dpi=info.render_dpi,
+            limits={
+                "max_upload_mb": settings.max_upload_mb,
+                "max_pdf_pages": settings.max_pdf_pages,
+                "max_pages_per_request": settings.max_pages_per_request,
+                "max_page_pixels": settings.max_page_pixels,
+            },
+            privacy=language.PRIVACY_NOTE,
+        )
+
+    @app.post("/predict", response_model=PredictResponse, tags=["analysis"], responses={415: {"model": ErrorResponse}})
+    @app.post("/api/predict", response_model=PredictResponse, tags=["analysis"], responses={415: {"model": ErrorResponse}})
+    async def predict(
+        file: UploadFile = File(...),
+        pages: str | None = Form(default=None),
+        dpi: int | None = Form(default=None),
+        model: str = Form(default="unet"),
+    ) -> dict:
+        if model not in SUPPORTED_MODELS:
+            raise AppError(
+                "model_not_available",
+                f"Model {model!r} is not available in this build.",
+                status_code=501,
+                hint=language.TRUFOR_UNAVAILABLE if model in ("trufor", "side_by_side") else None,
+            )
+        trufor_predictor = None
+        if model == "trufor":
+            if not trufor_state(settings)["available"] or app.state.trufor is None:
+                raise AppError(
+                    "model_not_available",
+                    "TruFor is not installed on this server.",
+                    status_code=501,
+                    hint=language.TRUFOR_UNAVAILABLE,
+                )
+            trufor_predictor = app.state.trufor
+            checkpoint, predictor = None, None
+        else:
+            checkpoint, predictor = require_predictor()
+        data = await _read_upload(file, settings)
+        info = await asyncio.wait_for(
+            _run_blocking(describe, data, settings),
+            timeout=settings.request_timeout_seconds,
+        )
+        selected = _parse_pages(pages, info.page_count, settings)
+        try:
+            rendered = await asyncio.wait_for(
+                _run_blocking(render_pages, data, settings, selected, dpi),
+                timeout=settings.request_timeout_seconds,
+            )
+        except asyncio.TimeoutError as exc:
+            raise DocumentError("processing_timeout", "Rendering the document took too long.", status_code=504) from exc
+
+        omitted = [number for number in range(1, info.page_count + 1) if number not in selected]
+        try:
+            if trufor_predictor is not None:
+                analysis = await asyncio.wait_for(
+                    _run_blocking(
+                        partial(analyze_trufor_pages, omitted_pages=omitted),
+                        rendered,
+                        trufor_predictor,
+                        settings,
+                    ),
+                    timeout=settings.request_timeout_seconds,
+                )
+            else:
+                analysis = await asyncio.wait_for(
+                    _run_blocking(partial(analyze_pages, omitted_pages=omitted), rendered, predictor, settings),
+                    timeout=settings.request_timeout_seconds,
+                )
+        except asyncio.TimeoutError as exc:
+            raise DocumentError(
+                "processing_timeout",
+                "Screening took too long and was stopped.",
+                status_code=504,
+                hint="Select fewer pages, lower the render DPI, or raise REQUEST_TIMEOUT_SECONDS and TRUFOR_MAX_SIDE.",
+            ) from exc
+        finally:
+            for page in rendered:
+                page.image.close()
+
+        if trufor_predictor is not None:
+            if app.state.trufor_payload is None:
+                app.state.trufor_payload = _trufor_payload(settings, trufor_predictor)
+            model_payload = app.state.trufor_payload
+        else:
+            model_payload = _checkpoint_payload(checkpoint)
+
+        return {
+            "request_id": str(uuid4()),
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "model": model_payload,
+            "document": {
+                "kind": info.kind,
+                "page_count": info.page_count,
+                "analyzed_pages": selected,
+                "render_dpi": rendered[0].render_dpi if rendered else None,
+                "source_persisted": False,
+            },
+            "pages": analysis["pages"],
+            "warnings": analysis["warnings"],
+            "disclaimer": language.DISCLAIMER,
+            "privacy": language.PRIVACY_NOTE,
+        }
+
+    if frontend_dist.is_dir():
+        assets = frontend_dist / "assets"
+        if assets.is_dir():
+            app.mount("/assets", StaticFiles(directory=assets), name="assets")
+        resolved_root = frontend_dist.resolve()
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        async def spa(full_path: str):
+            candidate = (frontend_dist / full_path).resolve()
+            if full_path and candidate.is_file() and resolved_root in candidate.parents:
+                return FileResponse(candidate)
+            index = frontend_dist / "index.html"
+            if index.is_file():
+                return FileResponse(index)
+            raise AppError("frontend_not_built", "The frontend build was not found.", status_code=404)
+
+    return app
+
+
+app = create_app()

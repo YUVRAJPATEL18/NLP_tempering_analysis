@@ -1,0 +1,31 @@
+{
+  "best_epoch": 26,
+  "validation": {
+    "n_pages": 590,
+    "threshold": 0.9999959170818329,
+    "accuracy": 0.9627118644067797,
+    "balanced_accuracy": 0.9627118644067797,
+    "roc_auc": 0.9884286124676817,
+    "average_precision": 0.9875961423296691,
+    "confusion_tn_fp_fn_tp": [
+      282,
+      13,
+      9,
+      286
+    ]
+  },
+  "holdout": {
+    "n_pages": 594,
+    "threshold": 0.9999959170818329,
+    "accuracy": 0.9595959595959596,
+    "balanced_accuracy": 0.9595959595959596,
+    "roc_auc": 0.9905225090410276,
+    "average_precision": 0.9927654498770401,
+    "confusion_tn_fp_fn_tp": [
+      285,
+      12,
+      12,
+      285
+    ]
+  }
+}

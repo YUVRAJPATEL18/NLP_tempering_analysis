@@ -1,0 +1,13 @@
+# Runtime dependencies for the screening API.
+# PyTorch: install a CPU build if you do not have a GPU, for example
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+torch>=2.2
+torchvision>=0.17
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+pydantic>=2.7,<3
+pydantic-settings>=2.4
+pillow>=10.4
+pymupdf>=1.24
+numpy>=1.26

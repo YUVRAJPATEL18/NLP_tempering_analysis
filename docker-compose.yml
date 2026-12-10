@@ -1,0 +1,26 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      MODEL_CHECKPOINT_PATH: /models/unet_best.pt
+      BENCHMARK_METRICS_PATH: /app/artifacts/benchmarks/metrics.json
+      BENCHMARK_PREDICTIONS_PATH: /app/artifacts/benchmarks/predictions.csv
+      BENCHMARK_HISTORY_PATH: /app/artifacts/benchmarks/history.json
+      MAX_UPLOAD_MB: "15"
+      MAX_PDF_PAGES: "20"
+      MAX_PAGES_PER_REQUEST: "5"
+      PDF_RENDER_DPI: "200"
+      REQUEST_TIMEOUT_SECONDS: "300"
+      MAX_TILES_PER_PAGE: "400"
+      INFERENCE_BATCH_SIZE: "8"
+      CORS_ALLOW_ORIGINS: ""
+      ALLOWED_HOSTS: "localhost,127.0.0.1"
+    volumes:
+      # The checkpoint stays on the host and is never baked into the image.
+      - ./artifacts/models:/models:ro
+      - ./artifacts/benchmarks:/app/artifacts/benchmarks:ro
+    restart: "no"
