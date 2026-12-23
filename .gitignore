@@ -43,3 +43,6 @@ npm-debug.log*
 
 # Optional TruFor code and weights (nonprofit research licence, never committed)
 artifacts/trufor/
+
+# Private fast-scan selector
+region.npz
