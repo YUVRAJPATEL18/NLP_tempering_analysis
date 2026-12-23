@@ -143,7 +143,13 @@ def analyze_page(page: PageImage, predictor: Predictor, settings: Settings, *, f
         settings.heatmap_max_side,
     )
 
+    from .fields import describe_fields, regions
+    proposals = []
+    for tile, (score, response) in zip(tiles, outputs):
+        if score >= metadata.page_threshold:
+            proposals.extend(regions(response[:tile.height, :tile.width] >= 200, tile.x, tile.y))
     return {
+        "review_fields": describe_fields(image, proposals),
         "model_id": "unet",
         "page_number": page.page_number,
         "width": image.width,

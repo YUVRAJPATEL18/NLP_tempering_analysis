@@ -414,6 +414,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         model: str = Form(default="unet"),
         quick: bool = Form(default=False),
         fast: bool = Form(default=False),
+        original: UploadFile | None = File(default=None),
     ) -> dict:
         if fast and model == "unet":
             from .region import WEIGHTS
@@ -473,6 +474,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except asyncio.TimeoutError as exc:
             raise DocumentError("processing_timeout", "Rendering the document took too long.", status_code=504) from exc
 
+        differences = None
+        if original is not None:
+            from .fields import compare_original
+            if quick or len(selected) != 1 or rendered[0].image.width * rendered[0].image.height > 8_000_000:
+                raise DocumentError("reference_limit", "Compare one page at a time, up to 8 megapixels, without resizing.")
+            source = await _read_upload(original, settings)
+            def compare():
+                reference = render_pages(source, settings, selected, dpi)
+                try:
+                    return compare_original(rendered[0].image, reference[0].image)
+                finally:
+                    for item in reference:
+                        item.image.close()
+            differences = await _run_blocking(compare)
+            del source
+
         reduced = []
         if quick and model == "unet":
             from PIL import Image
@@ -510,6 +527,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     hint="Select fewer pages, lower the render DPI, or raise REQUEST_TIMEOUT_SECONDS and TRUFOR_MAX_SIDE.",
                 ) from exc
 
+        if differences is not None:
+            analysis["pages"][0].update(review_fields=differences, reference_checked=True)
+            analysis["warnings"].insert(0, "Reference boxes show up to three visual changes. Compression or misalignment can cause differences. Scores are independent.")
         if reduced:
             analysis["warnings"].insert(0, "Quick scan reduced page(s) " + ", ".join(reduced)
                 + " to 512 px on the long edge. Small edits can be missed. Coordinates refer to the reduced image.")

@@ -268,7 +268,10 @@ def analyze_trufor_page(page: PageImage, predictor: TruForPredictor, settings) -
     candidates = [item for item in ranked if item[1] >= threshold][:MAX_CANDIDATE_TILES]
 
     resized = result.input_size != image.size
+    from .fields import describe_fields, regions
+    proposals = regions(probability >= .75, sx=1/scale_x, sy=1/scale_y) if above else []
     return {
+        "review_fields": describe_fields(image, proposals),
         "model_id": "trufor",
         "page_number": page.page_number,
         "width": image.width,

@@ -110,7 +110,21 @@ class ModelInputInfo(BaseModel):
     resized: bool
 
 
+class ReviewField(BaseModel):
+    rank: int
+    x: int
+    y: int
+    width: int
+    height: int
+    text: str
+    crop_base64: str
+    original_text: str | None = None
+    original_base64: str | None = None
+
+
 class PageResult(BaseModel):
+    review_fields: list[ReviewField] = Field(default_factory=list)
+    reference_checked: bool = False
     model_id: Literal["unet", "trufor"] | None = None
     page_number: int
     width: int

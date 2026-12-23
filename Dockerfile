@@ -53,6 +53,8 @@ FROM python:3.12-slim AS render
 WORKDIR /app
 COPY backend/requirements.txt .
 RUN grep -v '^torch' requirements.txt > runtime.txt && pip install --no-cache-dir onnxruntime -r runtime.txt
+RUN mkdir /opt/tessdata && python -c "import urllib.request; urllib.request.urlretrieve('https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata', '/opt/tessdata/eng.traineddata')" \
+ && echo "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2  /opt/tessdata/eng.traineddata" | sha256sum -c -
 COPY --from=graphs /graphs /graphs
 COPY private-model/region.npz /app/private-model/region.npz
 COPY --from=graphs /artifacts/trufor/TruFor/TruFor_train_test/LICENSE*.txt /licenses/
