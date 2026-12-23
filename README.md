@@ -467,8 +467,20 @@ The graph output can differ numerically from PyTorch, especially near the U-Net 
 
 ### Screening options
 
-* Full U-Net keeps the original tiled input. Quick scan (`quick=true` on /api/predict)
-  fits each large page into a single 512 px tile. It may miss small edits.
+* The UI defaults to Fast scan (`fast=true` on /api/predict). A small gradient-boosted
+  selector ranks native blocks using local brightness and color residuals. U-Net checks
+  one outlined 256 px region at native resolution. TruFor uses a 160 px overview.
+  This partial scan can miss edits. Uncheck Fast scan for full-page U-Net tiling and a
+  larger TruFor input. The API defaults to full detail. The earlier U-Net resize mode
+  remains available via `quick=true` alone. Local Fast scan needs private-model/region.npz.
+* The selector was trained on 36 AIForge-Doc v2 pairs outside the historical holdout.
+  On a separate exploratory sample of 24 holdout pairs, the new U-Net fast path classified
+  23/24 authentic and 20/24 edited pages correctly. Previous 512 px resize results were
+  22/24 and 10/24 respectively. Historical full-detail scores gave 22/24 and 23/24.
+  These are small internal comparisons from local CPU inference, not a new benchmark,
+  a TruFor evaluation or evidence that retraining improved the full model.
+  Dataset credit: [Scam AI, AIForge-Doc v2](https://huggingface.co/datasets/Scam-AI/AIForge-Doc-v2)
+  (CC BY-NC-SA 4.0), via the Kaggle aiforge-doc dataset. No document images are included.
 * TruFor uses the whole page at up to 320 px on Render to reduce memory use. This can
   lose fine detail. Its 0.5 display line has no validated accuracy for this dataset.
 * Side-by-side sends the selected pages twice, once per model. Each gets a separate

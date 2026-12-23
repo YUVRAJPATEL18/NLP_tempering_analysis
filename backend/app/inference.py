@@ -102,10 +102,19 @@ def build_heatmap(
     }
 
 
-def analyze_page(page: PageImage, predictor: Predictor, settings: Settings) -> dict:
+def analyze_page(page: PageImage, predictor: Predictor, settings: Settings, *, focused=False) -> dict:
     metadata = predictor.metadata
     image = page.image
-    tiles = preprocess.tile_grid(image.width, image.height, metadata.crop_side, metadata.infer_stride)
+    if focused:
+        from dataclasses import replace
+        from .region import center
+        metadata = replace(metadata, crop_side=256, infer_stride=0)
+        cx, cy = center(image) if max(image.size) > 256 else (0, 0)
+        x = max(0, min(cx - 128, image.width - 256))
+        y = max(0, min(cy - 128, image.height - 256))
+        tiles = [preprocess.Tile(x, y, min(256, image.width), min(256, image.height))]
+    else:
+        tiles = preprocess.tile_grid(image.width, image.height, metadata.crop_side, metadata.infer_stride)
     if len(tiles) > settings.max_tiles_per_page:
         raise DocumentError(
             "too_many_tiles",
@@ -146,14 +155,14 @@ def analyze_page(page: PageImage, predictor: Predictor, settings: Settings) -> d
         "top_pixels": metadata.top_pixels,
         "score": float(page_value),
         "score_kind": "model_score",
-        "score_basis": "max_tile_top_k_mean",
+        "score_basis": "selected_region" if focused else "max_tile_top_k_mean",
         "window_score_basis": "top_k_pixel_mean",
         "score_is_calibrated_probability": False,
         "threshold": metadata.page_threshold,
         "threshold_source": metadata.sources.get("threshold"),
         "above_threshold": above_threshold,
         "label": language.label_for(above_threshold),
-        "headline": language.status_for(above_threshold),
+        "headline": ("Review the selected region." if above_threshold else "No strong signal in the selected region. Other areas were not checked.") if focused else language.status_for(above_threshold),
         "top_tile_scores": [float(item.score) for item in ranked],
         "candidate_tiles": [
             {**item.tile.as_dict(), "score": float(item.score), "rank": index + 1}
@@ -171,8 +180,8 @@ def analyze_page(page: PageImage, predictor: Predictor, settings: Settings) -> d
         "heatmap": heatmap,
         "preview": encode_preview(image, settings.preview_max_side),
         "model_input": {
-            "width": image.width,
-            "height": image.height,
+            "width": 256 if focused else image.width,
+            "height": 256 if focused else image.height,
             "resized": False,
         },
     }
@@ -184,15 +193,16 @@ def analyze_pages(
     settings: Settings,
     *,
     omitted_pages: list[int] | None = None,
+    focused: bool = False,
 ) -> dict:
     results = []
     small_pages: list[int] = []
-    crop_side = predictor.metadata.crop_side
+    crop_side = 256 if focused else predictor.metadata.crop_side
     try:
         for page in pages:
             if page.image.width < crop_side or page.image.height < crop_side:
                 small_pages.append(page.page_number)
-            results.append(analyze_page(page, predictor, settings))
+            results.append(analyze_page(page, predictor, settings, focused=focused))
     finally:
         for page in pages:
             page.image.close()

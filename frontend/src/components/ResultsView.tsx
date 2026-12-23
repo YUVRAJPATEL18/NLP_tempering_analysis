@@ -52,7 +52,7 @@ export default function ResultsView({ result, comparison, onNewAnalysis }: Props
             <p className="muted">
               {result.document.kind === "pdf" ? "PDF" : "Image"} · {result.document.page_count}{" "}
               {result.document.page_count === 1 ? "page" : "pages"} · {result.pages.length} analyzed ·{" "}
-              {comparison ? "Two independent scores per page" : aboveCount === 0
+              {comparison ? "Two independent scores per page" : page.score_basis === "selected_region" ? "Selected region only" : aboveCount === 0
                 ? "no page was flagged"
                 : `${aboveCount} ${aboveCount === 1 ? "page" : "pages"} flagged for review`}
             </p>
@@ -68,7 +68,7 @@ export default function ResultsView({ result, comparison, onNewAnalysis }: Props
           </div>
         </div>
 
-        {result.warnings.filter(w => w.startsWith("Quick scan")).map(w => <p key={w}>{w}</p>)}
+        {[...result.warnings, ...(comparison?.warnings ?? [])].filter(w => /^(Quick|Fast) scan/.test(w)).map(w => <p key={w}>{w}</p>)}
         {comparison ? <p>Compare the highlighted areas. The scores measure different signals and should never be averaged. TruFor by Guillaro et al., CVPR 2023.</p> :
         <div className="summary-strip">
           <p>

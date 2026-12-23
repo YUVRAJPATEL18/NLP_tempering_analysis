@@ -18,3 +18,4 @@ frontend/dist
 **/.git
 !backend/export_models.py
 !backend/fetch_trufor.py
+!private-model/region.npz

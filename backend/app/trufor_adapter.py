@@ -232,7 +232,7 @@ def _probability_heatmap(probability: np.ndarray, page_width: int, page_height: 
 
 
 def analyze_trufor_page(page: PageImage, predictor: TruForPredictor, settings) -> dict:
-    result = predictor.predict(page.image)
+    result = predictor.predict(page.image, max_side=settings.trufor_max_side)
     image = page.image
     probability = result.probability_map
     height, width = probability.shape

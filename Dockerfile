@@ -54,6 +54,7 @@ WORKDIR /app
 COPY backend/requirements.txt .
 RUN grep -v '^torch' requirements.txt > runtime.txt && pip install --no-cache-dir onnxruntime -r runtime.txt
 COPY --from=graphs /graphs /graphs
+COPY private-model/region.npz /app/private-model/region.npz
 COPY --from=graphs /artifacts/trufor/TruFor/TruFor_train_test/LICENSE*.txt /licenses/
 ENV MODEL_CHECKPOINT_SHA256=03bdfe0a08356f611869f22b548c1422f1fb6e00e2b1bb1f8b3e49df1ac5231b INFERENCE_BATCH_SIZE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072
 ENV TRUFOR_WEIGHTS_PATH=/graphs/trufor.onnx TRUFOR_MAX_SIDE=320

@@ -65,6 +65,7 @@ export type Heatmap = {
 };
 
 export type PageResult = {
+  score_basis?: string;
   page_number: number;
   width: number;
   height: number;

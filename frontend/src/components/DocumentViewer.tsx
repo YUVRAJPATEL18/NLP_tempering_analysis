@@ -185,7 +185,12 @@ export default function DocumentViewer({ page, focus }: Props) {
             />
           )}
           <div className="overlay" aria-hidden="true">
-            {showCandidates &&
+            {page.score_basis === "selected_region" && page.ranked_tiles.map(tile => (
+              <div key="checked" className="box box-below" style={boxStyle(tile)}>
+                <span className="box-tag">Checked</span>
+              </div>
+            ))}
+            {showCandidates && page.score_basis !== "selected_region" &&
               boxes
                 .filter((box) => !box.below)
                 .map(({ tile }) => (

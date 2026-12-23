@@ -289,3 +289,15 @@ def test_quick_scan_reduces_large_image_only_when_requested(client: TestClient):
     page = quick["pages"][0]
     assert (page["width"], page["height"], page["tiles_evaluated"]) == (512, 384, 1)
     assert "Small edits" in quick["warnings"][0]
+
+
+def test_fast_native_region_is_bounded_and_partial(client: TestClient):
+    files = {"file": ("page.png", png_bytes(700, 500), "image/png")}
+    body = client.post("/api/predict", files=files, data={"fast": "true"}).json()
+    page = body["pages"][0]
+    assert (page["width"], page["height"]) == (700, 500)
+    assert page["score_basis"] == "selected_region"
+    assert page["crop_side"] == 256 and page["tiles_evaluated"] == 1
+    assert page["ranked_tiles"][0]["width"] == 256
+    assert body["warnings"][0].startswith("Fast scan")
+    assert client.post("/api/predict", files=files, data={"quick": "true", "fast": "true"}).status_code == 422

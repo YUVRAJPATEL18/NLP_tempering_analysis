@@ -413,7 +413,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         dpi: int | None = Form(default=None),
         model: str = Form(default="unet"),
         quick: bool = Form(default=False),
+        fast: bool = Form(default=False),
     ) -> dict:
+        if fast and model == "unet":
+            from .region import WEIGHTS
+            if not WEIGHTS.is_file():
+                raise DocumentError("region_unavailable", "Fast scan needs the private region selector. Turn off Fast scan for full detail.", status_code=503)
+        if fast and quick:
+            raise DocumentError("invalid_mode", "Choose one scan mode.")
         if model not in SUPPORTED_MODELS:
             raise AppError(
                 "model_not_available",
@@ -431,6 +438,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     hint=language.TRUFOR_UNAVAILABLE,
                 )
             trufor_predictor = app.state.trufor
+            if fast:
+                settings_for_scan = settings.model_copy(update={"trufor_max_side": min(160, settings.trufor_max_side)})
+            else:
+                settings_for_scan = settings
             checkpoint, predictor = None, None
         else:
             checkpoint, predictor = require_predictor()
@@ -480,13 +491,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             partial(analyze_trufor_pages, omitted_pages=omitted),
                             rendered,
                             trufor_predictor,
-                            settings,
+                            settings_for_scan,
                         ),
                         timeout=settings.request_timeout_seconds,
                     )
                 else:
                     analysis = await asyncio.wait_for(
-                        _run_blocking(partial(analyze_pages, omitted_pages=omitted), rendered, predictor, settings),
+                        _run_blocking(partial(analyze_pages, omitted_pages=omitted, focused=fast), rendered, predictor, settings),
                         timeout=settings.request_timeout_seconds,
                     )
             except asyncio.TimeoutError as exc:
@@ -508,6 +519,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             model_payload = app.state.trufor_payload
         else:
             model_payload = _checkpoint_payload(checkpoint)
+            if fast:
+                model_payload.update(crop_side=256, infer_stride=0,
+                    scoring_rule="One selected native 256 px region, mean of its 200 highest pixel scores.")
+        if fast:
+            analysis["warnings"].insert(0, "Fast scan: " + (
+                "TruFor used at most 160 px on the long edge." if trufor_predictor is not None
+                else "U-Net checked only the outlined region at native resolution.")
+                + " Edits may be missed. Use full detail for a complete review.")
 
         return {
             "request_id": str(uuid4()),

@@ -35,6 +35,7 @@ export default function ScorePanel({ page }: Props) {
         </span>
       </div>
 
+      {page.score_basis === "selected_region" && <p><strong>Partial scan</strong> · Only the outlined area was screened. Run full detail before drawing conclusions.</p>}
       <p className="score-headline">{page.headline}</p>
 
       <div className="meter" aria-hidden="true">

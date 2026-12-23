@@ -23,7 +23,7 @@ function formatBytes(bytes: number): string {
 export default function AnalyzeView({ health, models, onResult, hasResult, onShowResults }: Props) {
   const inputId = useId();
   const [file, setFile] = useState<File | null>(null);
-  const [quick, setQuick] = useState(false);
+  const [fast, setFast] = useState(true);
   const [stage, setStage] = useState("");
   const [modelId, setModelId] = useState("unet");
   const [inspect, setInspect] = useState<InspectResponse | null>(null);
@@ -134,10 +134,10 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
     try {
       const compare = modelId === "side_by_side";
       setStage(compare ? "1 of 2 · U-Net" : modelId === "unet" ? "U-Net" : "TruFor");
-      const result = await predict(file, selected, compare ? "unet" : modelId, undefined, quick && modelId !== "trufor");
+      const result = await predict(file, selected, compare ? "unet" : modelId, undefined, fast);
       if (requestId !== requestRef.current) return;
       if (compare) setStage("2 of 2 · TruFor");
-      const other = compare ? await predict(file, selected, "trufor") : undefined;
+      const other = compare ? await predict(file, selected, "trufor", undefined, fast) : undefined;
       if (requestId !== requestRef.current) {
         return;
       }
@@ -308,7 +308,7 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
                 <span>
                   <strong>U-Net</strong>
                   <span className="muted small">
-                    ResNet-34 encoder · white-padded 512 px tiles · trained on AIForge-Doc v2
+                    ResNet-34 encoder · AI-inpainted edits · trained on AIForge-Doc v2
                   </span>
                 </span>
               </label>
@@ -341,14 +341,14 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
                 </span>
               </label>
             </div>
-            {modelId !== "trufor" && (
-              <label className="quick-option">
-                <input type="checkbox" checked={quick} onChange={e => setQuick(e.target.checked)} />
-                <span><strong>Quick scan</strong> · One U-Net tile per page. Reduces large pages to 512 px and may miss small edits. Leave off for full detail.</span>
-              </label>
-            )}
+            <label className="quick-option">
+              <input type="checkbox" checked={fast} onChange={e => setFast(e.target.checked)} />
+              <span><strong>Fast scan</strong> · {modelId !== "trufor" && "U-Net checks one selected 256 × 256 region at original resolution. "}
+              {modelId !== "unet" && "TruFor checks a 160 px overview. "}
+              This can miss edits. Uncheck for full detail.</span>
+            </label>
             {modelId !== "unet" && (
-              <p className="field-note">TruFor processes up to {trufor?.max_side ?? 1280} px on the long edge.
+              <p className="field-note">TruFor processes up to {fast ? 160 : trufor?.max_side ?? 1280} px on the long edge.
               Its 0.5 line is a visual guide. Guillaro et al., CVPR 2023 · informational and nonprofit use only.</p>
             )}
           </fieldset>

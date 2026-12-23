@@ -28,7 +28,8 @@ ck = load_checkpoint(root / "models/unet_best.pt",
 meta = {k:v for k,v in vars(ck).items() if k not in ("model","metadata")}
 meta["metadata"] = asdict(ck.metadata)
 (output / "unet.json").write_text(json.dumps(meta))
-export("unet", ck.model, torch.zeros(1,3,512,512), ["logits"])
+export("unet", ck.model, torch.zeros(1,3,512,512), ["logits"],
+       {"rgb": {2:"height", 3:"width"}, "logits": {2:"height", 3:"width"}})
 del ck
 
 class TruForGraph(torch.nn.Module):
