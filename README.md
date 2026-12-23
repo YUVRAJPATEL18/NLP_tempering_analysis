@@ -1,6 +1,8 @@
 # Document Local-Edit Screening
 
-A local web app that screens document pages for **possible AI-inpainted local edits**. It wraps
+[Open the live app](https://aiforge-document-screening.onrender.com/) · [API docs](https://aiforge-document-screening.onrender.com/docs)
+
+A web app that screens document pages for **possible AI-inpainted local edits**. It wraps
 the trained AIForge U-Net in a FastAPI service and a React interface.
 
 > This model only screens for patterns associated with AI-inpainted local edits. It cannot
