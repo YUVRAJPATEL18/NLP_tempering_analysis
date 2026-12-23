@@ -439,3 +439,25 @@ docker compose up --build
 
 The image expects `artifacts/models/unet_best.pt` on the host and mounts it read-only. This
 command has not been run in this environment.
+
+## Render deployment
+
+Use the repository root on branch `render-deploy` as one Docker web service on the Free plan.
+The Render GitHub connection needs read access to the application and the private
+`private-model` submodule. Authorized local builders can run
+`git submodule update --init private-model` before `docker build -t aiforge .`.
+Keep the resulting image private because it contains the original checkpoint.
+Docker Compose uses the separate `api` stage and the local read-only mount.
+
+The Dockerfile builds the UI with Node 22, `npm ci` and `npm run build`, then installs CPU
+PyTorch, torchvision and backend/requirements.txt on Python 3.12. FastAPI serves the
+compiled React app and /api on the same origin. No database, training dataset or API key
+is needed. Enable automatic deploys on commit and set the health check to `/ready`.
+The image starts with `uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" --proxy-headers`
+from /app/backend. Render supplies PORT. The image sets MODEL_CHECKPOINT_PATH,
+MODEL_CHECKPOINT_SHA256 and INFERENCE_BATCH_SIZE=1 for lower peak memory.
+
+Free instances may cold start. Large scans and PDFs can exceed available memory or
+request time. TruFor requires separate licensed assets and is unavailable in this image.
+Use synthetic documents for smoke tests. Confirm readiness and POST a multipart file to
+`/api/predict` before relying on a deployment.

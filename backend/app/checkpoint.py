@@ -65,7 +65,7 @@ def sha256_file(path: Path) -> str:
 
 def _load_torch_file(path: Path) -> dict:
     try:
-        return torch.load(path, map_location="cpu", weights_only=True)
+        return torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     except Exception as exc:  # noqa: BLE001 - require restricted weight loading by default
         logger.warning("checkpoint failed restricted weights_only=True load: %s", exc.__class__.__name__)
         raise CheckpointError(
@@ -159,9 +159,11 @@ def load_checkpoint(
 
     _check_shapes(state)
 
-    model = build_unet()
+    # Avoid allocating a second full set of weights during startup.
+    with torch.device("meta"):
+        model = build_unet()
     try:
-        model.load_state_dict(state, strict=True)
+        model.load_state_dict(state, strict=True, assign=True)
     except RuntimeError as exc:
         message = str(exc)
         raise CheckpointError(

@@ -9,3 +9,12 @@ uploads
 .env
 *.pt
 *.pth
+
+artifacts/trufor
+research
+docs
+.freebuff
+.cloud-attachments
+backend/tests
+**/.git
+!private-model/unet_best.pt

@@ -1,0 +1,3 @@
+[submodule "private-model"]
+	path = private-model
+	url = https://github.com/YUVRAJPATEL18/aiforge-private-checkpoint.git
