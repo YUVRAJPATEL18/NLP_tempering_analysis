@@ -18,7 +18,9 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-import torch
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    import torch
 from PIL import Image
 
 DEFAULT_CROP_SIDE = 512
@@ -120,6 +122,7 @@ def top_pixel_mean(probabilities: np.ndarray, k: int = DEFAULT_TOP_PIXELS) -> fl
 
 def top_pixel_mean_tensor(probabilities: torch.Tensor, k: int = DEFAULT_TOP_PIXELS) -> float:
     """Reference aggregation: float32 ``topk(...).values.mean()`` on the model output."""
+    import torch
     flat = probabilities.detach().reshape(-1)
     if flat.numel() == 0:
         raise ValueError("cannot aggregate an empty score map")

@@ -145,9 +145,8 @@ class TruForPredictor:
             )
 
     def predict(self, image: Image.Image, max_side: int | None = None) -> TruForOutput:
-        import torch
-
-        self.load()
+        if self.weights_path.suffix != ".onnx":
+            self.load()
         limit = max_side or self.max_side
         working = image if image.mode == "RGB" else image.convert("RGB")
         if max(working.size) > limit:
@@ -159,6 +158,14 @@ class TruForPredictor:
 
         # The authors' test loop divides by 256, not 255.
         array = np.asarray(working, dtype=np.float32) / 256.0
+        if self.weights_path.suffix == ".onnx":
+            from .ort_cpu import run
+            if min(working.size) < 32:
+                raise AppError("image_too_small", "TruFor needs at least 32 pixels on each side after scaling.", status_code=400)
+            heat, score = run(self.weights_path, np.ascontiguousarray(array.transpose(2, 0, 1))[None])
+            self._epoch = 81
+            return TruForOutput(float(score.item()), heat, working.size)
+        import torch
         tensor = torch.from_numpy(np.ascontiguousarray(array.transpose(2, 0, 1)))[None]
         with self._lock, torch.inference_mode():
             out, _conf, det, _npp = self._model(tensor)
@@ -173,6 +180,8 @@ def availability(settings) -> dict:
     weights = resolve_project_path(settings.trufor_weights_path) if settings.trufor_weights_path else None
     code_ok = bool(code and (code / "lib" / "config" / CONFIG_NAME).is_file())
     weights_ok = bool(weights and weights.is_file())
+    if weights and weights.suffix == ".onnx":
+        code_ok = weights.with_suffix(".data").is_file()
     missing = []
     if not code_ok:
         missing.append("code")

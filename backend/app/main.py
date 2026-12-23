@@ -412,6 +412,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         pages: str | None = Form(default=None),
         dpi: int | None = Form(default=None),
         model: str = Form(default="unet"),
+        quick: bool = Form(default=False),
     ) -> dict:
         if model not in SUPPORTED_MODELS:
             raise AppError(
@@ -461,6 +462,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except asyncio.TimeoutError as exc:
             raise DocumentError("processing_timeout", "Rendering the document took too long.", status_code=504) from exc
 
+        reduced = []
+        if quick and model == "unet":
+            from PIL import Image
+            for page in rendered:
+                if max(page.image.size) > 512:
+                    page.image.thumbnail((512, 512), Image.Resampling.LANCZOS)
+                    page.render_dpi = None
+                    reduced.append(str(page.page_number))
+
         omitted = [number for number in range(1, info.page_count + 1) if number not in selected]
         async with app.state.inference_slots:
             try:
@@ -489,6 +499,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     hint="Select fewer pages, lower the render DPI, or raise REQUEST_TIMEOUT_SECONDS and TRUFOR_MAX_SIDE.",
                 ) from exc
 
+        if reduced:
+            analysis["warnings"].insert(0, "Quick scan reduced page(s) " + ", ".join(reduced)
+                + " to 512 px on the long edge. Small edits can be missed. Coordinates refer to the reduced image.")
         if trufor_predictor is not None:
             if app.state.trufor_payload is None:
                 app.state.trufor_payload = _trufor_payload(settings, trufor_predictor)

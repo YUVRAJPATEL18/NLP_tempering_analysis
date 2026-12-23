@@ -14,12 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
-import torch
-from torch import nn
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from torch import nn
 
 from . import preprocess
 from .errors import CheckpointError
-from .model import ARCH, UNet, build_unet
+from . import ARCH
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,7 @@ def sha256_file(path: Path) -> str:
 
 def _load_torch_file(path: Path) -> dict:
     try:
+        import torch
         return torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     except Exception as exc:  # noqa: BLE001 - require restricted weight loading by default
         logger.warning("checkpoint failed restricted weights_only=True load: %s", exc.__class__.__name__)
@@ -117,6 +119,11 @@ def load_checkpoint(
     if not path.is_file() or path.stat().st_size == 0:
         raise CheckpointError("MODEL_CHECKPOINT_PATH is not a non-empty file.")
 
+    if path.suffix == ".onnx":
+        from .ort_cpu import load_export
+        return load_export(path, expected_sha256, threshold_override)
+    import torch
+    from .model import build_unet
     digest = sha256_file(path)
     if expected_sha256 is not None and expected_sha256.strip():
         expected = expected_sha256.strip().lower()
@@ -250,6 +257,8 @@ class Predictor:
         self.model = checkpoint.model
         self.metadata = checkpoint.metadata
         self.batch_size = max(1, batch_size)
+        if isinstance(self.model, Path):
+            return
         self.device = next(self.model.parameters()).device.type
         # The reference enables autocast only on CUDA.
         self.amp = self.device == "cuda"
@@ -259,6 +268,10 @@ class Predictor:
 
         ``images`` may be a generator. Only one batch of tile images is held at a time.
         """
+        if isinstance(self.model, Path):
+            from .ort_cpu import score_tiles
+            return score_tiles(self.model, images, self.metadata.top_pixels)
+        import torch
         outputs: list[tuple[float, np.ndarray]] = []
         batch: list = []
         with torch.inference_mode():
@@ -272,6 +285,7 @@ class Predictor:
         return outputs
 
     def _score_batch(self, batch: list, outputs: list[tuple[float, np.ndarray]]) -> None:
+        import torch
         tensor = torch.from_numpy(preprocess.batch_model_inputs(batch)).to(self.device)
         with torch.autocast(device_type=self.device, enabled=self.amp):
             logits = self.model(tensor)

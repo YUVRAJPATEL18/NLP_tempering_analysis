@@ -16,7 +16,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torchvision.models import ResNet34_Weights, resnet34
 
-ARCH = "resnet34_unet_hp_v1"
+from . import ARCH
 
 
 def conv_block(c_in: int, c_out: int) -> nn.Sequential:

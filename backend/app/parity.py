@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .config import PROJECT_ROOT, Settings, resolve_project_path
-from .model import ARCH
+from . import ARCH
 
 REFERENCE_FILENAME = "aiforge_unet_inference_reference.py"
 
