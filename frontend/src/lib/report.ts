@@ -16,11 +16,14 @@ export function reportToMarkdown(result: PredictResponse): string {
   lines.push(`- SHA-256: ${result.model.checkpoint_sha256}`);
   lines.push(`- Architecture: ${result.model.architecture}`);
   lines.push(`- Trained epoch: ${result.model.epoch ?? "not recorded"}`);
-  lines.push(
+  if (result.model.top_pixels === 0) {
+    lines.push("- TruFor by Guillaro et al., CVPR 2023, GRIP-UNINA. Informational and nonprofit use only.");
+    lines.push("- Whole-image detection with localization averages over coarse windows.");
+  } else lines.push(
     `- Tiling: ${result.model.crop_side} px white-padded tiles, stride ${result.model.infer_stride}, top ${result.model.top_pixels} pixels`,
   );
   lines.push(
-    `- Saved threshold: ${result.model.page_threshold} (${result.model.threshold_source ?? "unknown source"})`,
+    `- Reference line: ${result.model.page_threshold} (${result.model.threshold_source ?? "unknown source"})`,
   );
   lines.push(
     `- Scoring rule: ${result.model.scoring_rule ?? (result.model.top_pixels > 0 ? "Page score = highest tile score; tile score = mean of the top pixels." : "Page score = TruFor detection score for the whole page.")}`,

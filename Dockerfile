@@ -13,7 +13,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 COPY backend/requirements.txt /app/backend/requirements.txt
-RUN pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision \
+RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.9.1 torchvision==0.24.1 \
  && pip install -r /app/backend/requirements.txt
 
 COPY backend/ /app/backend/
@@ -40,7 +40,7 @@ CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port \"${PORT:-8000
 FROM python:3.12-slim AS graphs
 WORKDIR /build
 ENV OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PIP_NO_CACHE_DIR=1
-RUN pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision \
+RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.9.1 torchvision==0.24.1 \
  && pip install onnx timm==0.9.16 yacs pydantic-settings pillow pymupdf
 COPY backend/fetch_trufor.py .
 RUN python fetch_trufor.py

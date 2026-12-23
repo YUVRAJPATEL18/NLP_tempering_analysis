@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { PageResult } from "../types";
 
 type Props = {
@@ -15,6 +16,7 @@ function thresholdSourceLabel(source?: string | null): string {
 }
 
 export default function ScorePanel({ page }: Props) {
+  const headingId = useId();
   const scorePercent = Math.min(100, Math.max(0, page.score * 100));
   const thresholdPercent = Math.min(100, Math.max(0, page.threshold * 100));
   const scoreText = String(page.score);
@@ -24,10 +26,10 @@ export default function ScorePanel({ page }: Props) {
   return (
     <section
       className={`score-card ${page.above_threshold ? "score-card-above" : "score-card-below"}`}
-      aria-labelledby="score-heading"
+      aria-labelledby={headingId}
     >
       <div className="score-head">
-        <h2 id="score-heading">Screening result</h2>
+        <h2 id={headingId}>Screening result</h2>
         <span className={`pill ${page.above_threshold ? "pill-attention" : "pill-neutral"}`}>
           {page.above_threshold ? "Above the check line" : "Below the check line"}
         </span>
@@ -44,7 +46,7 @@ export default function ScorePanel({ page }: Props) {
         <span>Strong sign</span>
       </p>
       <p className="score-compare">
-        The bar shows how strongly the model reacted to this page. The small line near the right end is the check line.
+        The bar shows how strongly the model reacted to this page. The thin line is the check line.
       </p>
 
       <div className="score-actions">

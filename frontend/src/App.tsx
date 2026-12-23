@@ -29,6 +29,7 @@ export default function App() {
   const [infoError, setInfoError] = useState<string | null>(null);
   const [benchmarks, setBenchmarks] = useState<Benchmarks | null>(null);
   const [models, setModels] = useState<ModelsResponse | null>(null);
+  const [comparison, setComparison] = useState<PredictResponse>();
   const [result, setResult] = useState<PredictResponse | null>(null);
 
   useEffect(() => {
@@ -91,7 +92,8 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }
 
-  function handleResult(next: PredictResponse) {
+  function handleResult(next: PredictResponse, other?: PredictResponse) {
+    setComparison(other);
     setResult(next);
     showTab("results");
   }
@@ -198,7 +200,7 @@ export default function App() {
 
         <div role="tabpanel" id="panel-results" aria-labelledby="tab-results" hidden={tab !== "results"}>
           {result ? (
-            <ResultsView result={result} onNewAnalysis={() => showTab("analyze")} />
+            <ResultsView result={result} comparison={comparison} onNewAnalysis={() => showTab("analyze")} />
           ) : (
             <section className="panel empty-state">
               <h2>No results yet</h2>

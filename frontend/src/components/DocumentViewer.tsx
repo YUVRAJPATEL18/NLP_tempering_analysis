@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { PageResult, RankedTile } from "../types";
 
@@ -9,6 +10,7 @@ type Props = {
 const ZOOM_LEVELS = [1, 1.5, 2, 3];
 
 export default function DocumentViewer({ page, focus }: Props) {
+  const headingId = useId();
   const [zoom, setZoom] = useState(1);
   const [showCandidates, setShowCandidates] = useState(true);
   const [showBelow, setShowBelow] = useState(false);
@@ -113,9 +115,9 @@ export default function DocumentViewer({ page, focus }: Props) {
   }
 
   return (
-    <section className="viewer" aria-labelledby="viewer-heading">
+    <section className="viewer" aria-labelledby={headingId}>
       <div className="viewer-toolbar">
-        <h2 id="viewer-heading" className="viewer-title">
+        <h2 id={headingId} className="viewer-title">
           Page {page.page_number} preview
         </h2>
         <div className="viewer-controls">

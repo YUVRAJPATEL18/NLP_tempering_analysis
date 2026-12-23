@@ -278,3 +278,14 @@ def test_benchmarks_endpoint_reports_missing_file(client: TestClient):
     assert body["status"] == "missing"
     assert body["sections"] == []
     assert "AIForge-Doc v2" in body["evaluation_note"]
+
+
+def test_quick_scan_reduces_large_image_only_when_requested(client: TestClient):
+    files = {"file": ("page.png", png_bytes(1024, 768), "image/png")}
+    full = client.post("/api/predict", files=files).json()
+    quick = client.post("/api/predict", files=files, data={"quick": "true"}).json()
+    assert full["pages"][0]["width"] == 1024
+    assert full["pages"][0]["tiles_evaluated"] > 1
+    page = quick["pages"][0]
+    assert (page["width"], page["height"], page["tiles_evaluated"]) == (512, 384, 1)
+    assert "Small edits" in quick["warnings"][0]

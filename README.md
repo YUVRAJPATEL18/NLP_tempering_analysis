@@ -289,7 +289,7 @@ A file naming a different checkpoint makes the app withhold the numbers entirely
 ## TruFor research baseline
 
 TruFor is an optional second model. It runs only when you select it in the model selector. The
-code and weights are **not** part of this repository and are never downloaded automatically.
+code and weights are **not** part of this repository and are installed manually for local PyTorch use. The nonprofit Render build fetches them automatically.
 They are licensed for informational and nonprofit use only, so the operator installs them.
 
 Paths used here (both are git-ignored):
@@ -460,6 +460,22 @@ from /app/backend. Render supplies PORT. The image sets MODEL_CHECKPOINT_PATH,
 MODEL_CHECKPOINT_SHA256 and INFERENCE_BATCH_SIZE=1 for lower peak memory.
 
 Free instances may cold start. Large scans and PDFs can exceed available memory or
-request time. TruFor requires separate licensed assets and is unavailable in this image.
+request time. The Render stage downloads TruFor from the authors, checks the archive and checkpoint,
+then exports both models to FP32 ONNX with external tensor files. Only one CPU session
+runs at once. Local Compose uses PyTorch and manual TruFor installation as described above.
+The graph output can differ numerically from PyTorch, especially near the U-Net threshold.
+
+### Screening options
+
+* Full U-Net keeps the original tiled input. Quick scan (`quick=true` on /api/predict)
+  fits each large page into a single 512 px tile. It may miss small edits.
+* TruFor uses the whole page at up to 320 px on Render to reduce memory use. This can
+  lose fine detail. Its 0.5 display line has no validated accuracy for this dataset.
+* Side-by-side sends the selected pages twice, once per model. Each gets a separate
+  score, preview, heatmap and report. No scores are averaged.
+
+[TruFor](https://github.com/grip-unina/TruFor) by Guillaro et al., CVPR 2023,
+copyright GRIP-UNINA. Informational and nonprofit use only. The private image includes
+the original license notices. Do not use the Render build for commercial deployments.
 Use synthetic documents for smoke tests. Confirm readiness and POST a multipart file to
 `/api/predict` before relying on a deployment.

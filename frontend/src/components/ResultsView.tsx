@@ -6,10 +6,11 @@ import ScorePanel from "./ScorePanel";
 
 type Props = {
   result: PredictResponse;
+  comparison?: PredictResponse;
   onNewAnalysis: () => void;
 };
 
-export default function ResultsView({ result, onNewAnalysis }: Props) {
+export default function ResultsView({ result, comparison, onNewAnalysis }: Props) {
   const [activePage, setActivePage] = useState(result.pages[0]?.page_number ?? 1);
   const [focus, setFocus] = useState<RankedTile | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -37,6 +38,7 @@ export default function ResultsView({ result, onNewAnalysis }: Props) {
     );
   }
 
+  const other = comparison?.pages.find(p => p.page_number === page.page_number);
   const aboveCount = result.pages.filter((candidate) => candidate.above_threshold).length;
 
   return (
@@ -45,26 +47,29 @@ export default function ResultsView({ result, onNewAnalysis }: Props) {
         <div className="panel-head">
           <div>
             <h1 id="results-heading" ref={headingRef} tabIndex={-1} className="h1-focus">
-              Screening results
+              {comparison ? "Side-by-side results" : "Screening results"}
             </h1>
             <p className="muted">
               {result.document.kind === "pdf" ? "PDF" : "Image"} · {result.document.page_count}{" "}
               {result.document.page_count === 1 ? "page" : "pages"} · {result.pages.length} analyzed ·{" "}
-              {aboveCount === 0
+              {comparison ? "Two independent scores per page" : aboveCount === 0
                 ? "no page was flagged"
                 : `${aboveCount} ${aboveCount === 1 ? "page" : "pages"} flagged for review`}
             </p>
           </div>
           <div className="actions-inline">
             <button type="button" className="btn btn-quiet" onClick={() => downloadMarkdownReport(result)}>
-              Download report (.md)
+              {comparison ? "U-Net report" : "Download report (.md)"}
             </button>
+            {comparison && <button type="button" className="btn btn-quiet" onClick={() => downloadMarkdownReport(comparison)}>TruFor report</button>}
             <button type="button" className="btn btn-quiet" onClick={onNewAnalysis}>
               Screen another document
             </button>
           </div>
         </div>
 
+        {result.warnings.filter(w => w.startsWith("Quick scan")).map(w => <p key={w}>{w}</p>)}
+        {comparison ? <p>Compare the highlighted areas. The scores measure different signals and should never be averaged. TruFor by Guillaro et al., CVPR 2023.</p> :
         <div className="summary-strip">
           <p>
             <strong>Model:</strong> {result.model.checkpoint_filename} · epoch {result.model.epoch ?? "—"} · check line{" "}
@@ -74,7 +79,7 @@ export default function ResultsView({ result, onNewAnalysis }: Props) {
           <p className="muted small">
             Request {result.request_id.slice(0, 8)} · {new Date(result.generated_at).toLocaleString()}
           </p>
-        </div>
+        </div>}
 
         {result.pages.length > 1 && (
           <nav className="page-tabs" aria-label="Analyzed pages">
@@ -100,7 +105,20 @@ export default function ResultsView({ result, onNewAnalysis }: Props) {
         )}
       </section>
 
-      <div className="results-grid">
+      {other ? <div className="comparison-grid">
+        {[page, other].map((item, index) => (
+          <section className="stack" key={index}>
+            <div className="panel">
+              <h2>{index ? "TruFor" : "U-Net"} · Page {item.page_number}</h2>
+              <p className="muted">{index ? "General manipulation · 0.5 display guide" : "AI inpainting · trained threshold"}</p>
+              <strong className="compare-value">{item.score.toFixed(8)}</strong>
+              <p>{item.headline}</p>
+            </div>
+            <DocumentViewer page={item} focus={null} />
+            <ScorePanel page={item} />
+          </section>
+        ))}
+      </div> : <div className="results-grid">
         <DocumentViewer page={page} focus={focus} />
 
         <div className="stack">
@@ -163,12 +181,12 @@ export default function ResultsView({ result, onNewAnalysis }: Props) {
             </p>
           </section>
         </div>
-      </div>
+      </div>}
 
       <section className="panel" aria-labelledby="warnings-heading">
         <h2 id="warnings-heading">Warnings and scope</h2>
         <ul className="warn-list">
-          {result.warnings.map((warning) => (
+          {Array.from(new Set([...result.warnings, ...(comparison?.warnings ?? [])])).map((warning) => (
             <li key={warning}>{warning}</li>
           ))}
         </ul>

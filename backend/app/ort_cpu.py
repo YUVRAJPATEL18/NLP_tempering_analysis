@@ -1,4 +1,5 @@
 """Single-session CPU inference for the memory-limited Render container."""
+import hashlib
 import json
 import threading
 from pathlib import Path
@@ -47,11 +48,18 @@ def load_export(path, expected, threshold):
 
 def score_tiles(path, images, k):
     outputs = []
+    # Only reuse identical padded crops within this page. Never cache across uploads.
+    seen = {}
     for image in images:
+        key = hashlib.sha256(image.tobytes()).digest()
+        if key in seen:
+            outputs.append(seen[key])
+            continue
         logits = run(path, preprocess.to_model_input(image)[None])[0][0, 0]
         if not np.isfinite(logits).all():
             raise ValueError("Non-finite output from U-Net")
         prob = 1 / (1 + np.exp(-np.clip(logits, -80, 80)))
         top = np.partition(prob.ravel(), -k)[-k:]
         outputs.append((float(top.mean(dtype=np.float32)), (prob * 255).astype(np.uint8)))
+        seen[key] = outputs[-1]
     return outputs

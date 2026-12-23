@@ -77,10 +77,11 @@ export function inspectDocument(file: File): Promise<InspectResponse> {
   return requestJson<InspectResponse>("/inspect", { method: "POST", body: fileForm(file) });
 }
 
-export function predict(file: File, pages: number[], model: string = "unet", dpi?: number): Promise<PredictResponse> {
+export function predict(file: File, pages: number[], model: string = "unet", dpi?: number, quick = false): Promise<PredictResponse> {
   const form = fileForm(file);
   form.append("pages", pages.length ? pages.join(",") : "all");
   form.append("model", model);
+  if (quick) form.append("quick", "true");
   if (dpi) {
     form.append("dpi", String(dpi));
   }

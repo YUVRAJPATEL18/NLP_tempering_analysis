@@ -5,7 +5,7 @@ import type { Health, InspectResponse, ModelsResponse, PredictResponse } from ".
 type Props = {
   health: Health;
   models: ModelsResponse | null;
-  onResult: (result: PredictResponse) => void;
+  onResult: (result: PredictResponse, comparison?: PredictResponse) => void;
   hasResult: boolean;
   onShowResults: () => void;
 };
@@ -23,6 +23,8 @@ function formatBytes(bytes: number): string {
 export default function AnalyzeView({ health, models, onResult, hasResult, onShowResults }: Props) {
   const inputId = useId();
   const [file, setFile] = useState<File | null>(null);
+  const [quick, setQuick] = useState(false);
+  const [stage, setStage] = useState("");
   const [modelId, setModelId] = useState("unet");
   const [inspect, setInspect] = useState<InspectResponse | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
@@ -130,11 +132,16 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
     setBusy("screening");
     const requestId = ++requestRef.current;
     try {
-      const result = await predict(file, selected, modelId);
+      const compare = modelId === "side_by_side";
+      setStage(compare ? "1 of 2 · U-Net" : modelId === "unet" ? "U-Net" : "TruFor");
+      const result = await predict(file, selected, compare ? "unet" : modelId, undefined, quick && modelId !== "trufor");
+      if (requestId !== requestRef.current) return;
+      if (compare) setStage("2 of 2 · TruFor");
+      const other = compare ? await predict(file, selected, "trufor") : undefined;
       if (requestId !== requestRef.current) {
         return;
       }
-      onResult(result);
+      onResult(result, other);
     } catch (caught) {
       if (requestId !== requestRef.current) {
         return;
@@ -211,7 +218,7 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
           {busy === "screening" && (
             <div>
               <p className="status-line">
-                Screening {selected.length === 1 ? "1 page" : `${selected.length} pages`} on the server… {elapsed > 0 ? `${elapsed}s` : ""}
+                {stage} · Screening {selected.length === 1 ? "1 page" : `${selected.length} pages`} on the server… {elapsed > 0 ? `${elapsed}s` : ""}
               </p>
               <div className="progress" role="progressbar" aria-label="Screening in progress">
                 <div className="progress-bar" />
@@ -283,11 +290,11 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
             </fieldset>
           ) : (
             <p className="field-note">
-              This image is screened at its native resolution of {inspect.pages[0]?.width}×{inspect.pages[0]?.height} pixels.
+              Original image size is {inspect.pages[0]?.width}×{inspect.pages[0]?.height} pixels.
             </p>
           )}
 
-          <fieldset className="fieldset">
+          <fieldset className="fieldset" disabled={busy !== "idle"}>
             <legend>Model</legend>
             <div className="model-options">
               <label className="model-option">
@@ -323,21 +330,26 @@ export default function AnalyzeView({ health, models, onResult, hasResult, onSho
                   </span>
                 </span>
               </label>
-              <label className="model-option model-option-disabled">
-                <input type="radio" name="model" value="side_by_side" disabled />
+              <label className={`model-option${ready && truforReady ? "" : " model-option-disabled"}`}>
+                <input type="radio" name="model" value="side_by_side" disabled={!ready || !truforReady}
+                  checked={modelId === "side_by_side"} onChange={() => setModelId("side_by_side")} />
                 <span>
                   <strong>Side-by-side</strong>
                   <span className="muted small">
-                    Not built in this version. Run one model, then switch and run the other.
+                    Compare U-Net and TruFor on the same pages. Runs in two steps with separate heatmaps.
                   </span>
                 </span>
               </label>
             </div>
-            {modelId === "trufor" && (
-              <p className="field-note">
-                TruFor runs on the page scaled to at most {trufor?.max_side ?? 1280} px on its long side. It takes about
-                30 seconds per page on CPU. Its score is separate from the U-Net score and the two are never averaged.
-              </p>
+            {modelId !== "trufor" && (
+              <label className="quick-option">
+                <input type="checkbox" checked={quick} onChange={e => setQuick(e.target.checked)} />
+                <span><strong>Quick scan</strong> · One U-Net tile per page. Reduces large pages to 512 px and may miss small edits. Leave off for full detail.</span>
+              </label>
+            )}
+            {modelId !== "unet" && (
+              <p className="field-note">TruFor processes up to {trufor?.max_side ?? 1280} px on the long edge.
+              Its 0.5 line is a visual guide. Guillaro et al., CVPR 2023 · informational and nonprofit use only.</p>
             )}
           </fieldset>
 
